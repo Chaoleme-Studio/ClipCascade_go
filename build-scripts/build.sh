@@ -218,11 +218,11 @@ build_desktop_cross() {
         failed=1
     fi
     
-    # 2. Windows - 默认使用 -H=windowsgui（无黑框、托盘模式）
-    # 如需保留控制台窗口看日志调试，请设置: CLIPCASCADE_WINDOWS_GUI=0
+    # 2. Windows - 默认保留控制台窗口，方便查看启动状态与实时同步/传输日志
+    # 如需隐藏黑框仅保留托盘图标，请设置: CLIPCASCADE_WINDOWS_GUI=1
     info "  → 编译中: windows/amd64 (100% Pure Go)"
     local win_ldflags="$LDFLAGS"
-    if [[ "${CLIPCASCADE_WINDOWS_GUI:-1}" == "1" ]]; then
+    if [[ "${CLIPCASCADE_WINDOWS_GUI:-0}" == "1" ]]; then
         win_ldflags="$LDFLAGS -H=windowsgui"
     fi
     GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="$win_ldflags" -o "$BUILD_DIR/clipcascade-desktop-windows-amd64.exe" . || { warn "    ⚠ windows/amd64 编译失败"; failed=1; }

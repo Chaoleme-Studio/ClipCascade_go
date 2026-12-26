@@ -170,7 +170,7 @@ func main() {
 	statusValue := widget.NewLabelWithStyle("未连接", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	deviceCount := widget.NewLabel("· 在线 -")
 	deviceCount.Importance = widget.LowImportance
-	footerNote := widget.NewLabel("在左侧选择记录即可在右侧查看全文或图片，点「复制回填」立即写入系统剪贴板")
+	footerNote := widget.NewLabel("单击左侧预览，双击左侧直接复制回填（或点右上角「复制回填」）")
 	footerNote.Importance = widget.LowImportance
 
 	statusDetail := widget.NewLabel("尚未连接服务端")
@@ -387,7 +387,23 @@ func main() {
 		}
 	}
 
-	historyList := widget.NewList(
+	copyHistoryItem := func(id widget.ListItemID) {
+		if id < 0 || id >= len(visibleHistory) {
+			return
+		}
+		item := visibleHistory[id]
+		if err := client.CopyHistory(item.ID); err != nil {
+			dialog.ShowError(err, w)
+			return
+		}
+		footerNote.SetText("✓ 已复制到系统剪贴板 · " + time.Now().Format("15:04:05"))
+	}
+
+	var historyList *widget.List
+	var lastTapItemID string
+	var lastTapAt time.Time
+
+	historyList = widget.NewList(
 		func() int { return len(visibleHistory) },
 		func() fyne.CanvasObject {
 			icon := widget.NewIcon(theme.ContentCopyIcon())
@@ -397,16 +413,33 @@ func main() {
 			metaTxt := canvas.NewText("方向 · 时间", theme.Color(theme.ColorNamePlaceHolder))
 			metaTxt.TextSize = 11.5
 			textStack := container.New(layout.NewCustomPaddedVBoxLayout(3), titleTxt, metaTxt)
-			return container.New(
+			content := container.New(
 				layout.NewCustomPaddedLayout(6, 6, 10, 10),
 				container.NewBorder(nil, nil, container.NewCenter(icon), nil, textStack),
 			)
+			return newHistoryRowWidget(content, func(id widget.ListItemID) {
+				if id < 0 || id >= len(visibleHistory) {
+					return
+				}
+				historyList.Select(id)
+				itemID := visibleHistory[id].ID
+				now := time.Now()
+				if itemID != "" && itemID == lastTapItemID && now.Sub(lastTapAt) <= 450*time.Millisecond {
+					lastTapItemID = ""
+					copyHistoryItem(id)
+					return
+				}
+				lastTapItemID = itemID
+				lastTapAt = now
+			})
 		},
 		func(id widget.ListItemID, obj fyne.CanvasObject) {
 			if id < 0 || id >= len(visibleHistory) {
 				return
 			}
-			padded := obj.(*fyne.Container)
+			rowWidget := obj.(*historyRowWidget)
+			rowWidget.id = id
+			padded := rowWidget.content.(*fyne.Container)
 			row := padded.Objects[0].(*fyne.Container)
 			textStack := row.Objects[0].(*fyne.Container)
 			iconWrap := row.Objects[1].(*fyne.Container)
@@ -832,6 +865,35 @@ func truncateSingleLine(raw string, maxRunes int) string {
 		return string(runes[:maxRunes]) + "…"
 	}
 	return clean
+}
+
+// historyRowWidget preserves instant single-click selection while enabling double-click copy
+// without introducing Fyne's built-in DoubleTapDelay lag on single clicks.
+type historyRowWidget struct {
+	widget.BaseWidget
+	id      widget.ListItemID
+	content fyne.CanvasObject
+	onTap   func(widget.ListItemID)
+}
+
+func newHistoryRowWidget(content fyne.CanvasObject, onTap func(widget.ListItemID)) *historyRowWidget {
+	r := &historyRowWidget{
+		id:      -1,
+		content: content,
+		onTap:   onTap,
+	}
+	r.ExtendBaseWidget(r)
+	return r
+}
+
+func (r *historyRowWidget) CreateRenderer() fyne.WidgetRenderer {
+	return widget.NewSimpleRenderer(r.content)
+}
+
+func (r *historyRowWidget) Tapped(*fyne.PointEvent) {
+	if r.onTap != nil && r.id >= 0 {
+		r.onTap(r.id)
+	}
 }
 
 func directionLabel(direction string) string {
