@@ -28,7 +28,7 @@ import (
 	"github.com/clipcascade/pkg/constants"
 )
 
-var Version = "2.9"
+var Version = "2.10"
 
 // clipCascadeTheme provides a clean neutral-slate + cobalt-blue theme with zero extra memory overhead.
 type clipCascadeTheme struct {

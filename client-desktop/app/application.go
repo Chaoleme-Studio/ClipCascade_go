@@ -371,12 +371,22 @@ func (a *Application) deriveEncryptionKey() error {
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("user-info returned HTTP %d", resp.StatusCode)
+	}
+
 	var info struct {
 		Salt       string `json:"salt"`
 		HashRounds int    `json:"hash_rounds"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
 		return err
+	}
+	if info.Salt == "" {
+		info.Salt = a.cfg.Username
+	}
+	if info.HashRounds <= 0 {
+		info.HashRounds = 100000
 	}
 
 	a.encKey = pkgcrypto.DeriveKey(a.cfg.Password, a.cfg.Username, info.Salt, info.HashRounds)
@@ -619,7 +629,13 @@ func (a *Application) onReceive(body string) {
 }
 
 func (a *Application) decodeIncomingClipboardData(body string) (*protocol.ClipboardData, error) {
-	if a.cfg.E2EEEnabled && a.encKey != nil && looksLikeEncryptedEnvelope(body) {
+	if looksLikeEncryptedEnvelope(body) {
+		if !a.cfg.E2EEEnabled {
+			return nil, fmt.Errorf("received E2EE encrypted clipboard while local E2EE is disabled")
+		}
+		if a.encKey == nil {
+			return nil, fmt.Errorf("encryption key not ready")
+		}
 		encrypted, err := pkgcrypto.DecodeFromJSONString(body)
 		if err != nil {
 			return nil, err
@@ -708,7 +724,14 @@ func (a *Application) relayLargeFile(path string, fileSize int64) {
 		a.transferMgr.MarkFailed(transferID, err)
 		return
 	}
-	clipData := &protocol.ClipboardData{Payload: string(data), Type: constants.TypeFileOffer, FileName: result.FileName}
+	clipData := &protocol.ClipboardData{
+		Payload:     string(data),
+		Type:        constants.TypeFileOffer,
+		FileName:    result.FileName,
+		MessageUUID: uuid.New().String(),
+		DeviceID:    a.cfg.DeviceID,
+		TimestampMs: time.Now().UnixMilli(),
+	}
 	body, err := a.encodeClipboardData(clipData)
 	if err != nil {
 		a.transferMgr.MarkFailed(transferID, err)
@@ -902,7 +925,11 @@ func (a *Application) lookupDeferredFile(deferredID string) (string, bool) {
 }
 
 func detectDeferredMimeType(path string) string {
-	if mimeType := mime.TypeByExtension(strings.ToLower(filepath.Ext(path))); mimeType != "" {
+	ext := strings.ToLower(filepath.Ext(path))
+	if ext == ".apk" {
+		return "application/vnd.android.package-archive"
+	}
+	if mimeType := mime.TypeByExtension(ext); mimeType != "" {
 		return mimeType
 	}
 	return "application/octet-stream"

@@ -13,6 +13,7 @@ class AndroidSharePolicyTest {
     @Test
     fun allowsTextAndSmallImagesForDirectClipboardSync() {
         assertEquals(ShareDecision.DirectText, AndroidSharePolicy.classify("text/plain", null))
+        assertEquals(ShareDecision.DirectText, AndroidSharePolicy.classify("text/plain; charset=utf-8", null))
         assertEquals(ShareDecision.DirectImage, AndroidSharePolicy.classify("image/png", 1024))
         assertEquals(ShareDecision.DirectImage, AndroidSharePolicy.classify("image/jpeg", AndroidSharePolicy.MAX_AUTO_RELAY_BYTES))
     }
@@ -22,6 +23,7 @@ class AndroidSharePolicyTest {
         val oversized = AndroidSharePolicy.MAX_AUTO_RELAY_BYTES + 1
 
         assertEquals(ShareDecision.TooLarge, AndroidSharePolicy.classify("image/png", oversized))
+        assertEquals(ShareDecision.DeferredFile, AndroidSharePolicy.classify("image/png", oversized, hasStream = true))
         assertEquals(ShareDecision.DeferredFile, AndroidSharePolicy.classify("application/pdf", oversized, hasStream = true))
         assertEquals(ShareDecision.DeferredFile, AndroidSharePolicy.classify("video/mp4", DEFAULT_FILE_RELAY_MAX_BYTES, hasStream = true))
     }
@@ -53,5 +55,12 @@ class AndroidSharePolicyTest {
         assertEquals("webp", AndroidSharePolicy.historyImageExtension(byteArrayOf(0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50)))
         assertEquals("gif", AndroidSharePolicy.historyImageExtension(byteArrayOf(0x47, 0x49, 0x46, 0, 0, 0)))
         assertEquals("img", AndroidSharePolicy.historyImageExtension(byteArrayOf(1, 2, 3)))
+    }
+
+    @Test
+    fun resolvesApkMimeTypeEvenWhenServerSentOctetStream() {
+        assertEquals(APK_MIME_TYPE, resolveOpenMimeType("ClipCascade-Android-Installable.apk", "application/octet-stream"))
+        assertEquals(APK_MIME_TYPE, resolveOpenMimeType("app.APK", ""))
+        assertEquals("application/pdf", resolveOpenMimeType("doc.pdf", "application/pdf"))
     }
 }

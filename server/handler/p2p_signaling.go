@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/gofiber/contrib/websocket"
 )
@@ -57,12 +58,26 @@ func (p *P2PSignaling) HandleP2P(c *websocket.Conn) {
 
 	slog.Info("P2P：节点已连接", "用户名", username, "会话ID", sessionID, "IP", c.RemoteAddr().String())
 
-	// 将 session ID 发送给新的 peer
+	// 将 session ID 发送给新的 peer（加写锁并设置写超时）
 	initMsg, _ := json.Marshal(SignalMessage{
 		Type:      "session-id",
 		SessionID: sessionID,
 	})
-	c.WriteMessage(websocket.TextMessage, initMsg)
+	p.mu.RLock()
+	initLock := p.writeLocks[c]
+	p.mu.RUnlock()
+	if err := writeWSText(c, initLock, initMsg); err != nil {
+		slog.Warn("P2P：发送 session-id 失败", "用户名", username, "错误", err)
+	}
+
+	_ = c.SetReadDeadline(time.Now().Add(wsReadTimeout))
+	c.SetPingHandler(func(appData string) error {
+		_ = c.SetReadDeadline(time.Now().Add(wsReadTimeout))
+		return c.WriteControl(websocket.PongMessage, []byte(appData), time.Now().Add(wsWriteTimeout))
+	})
+	c.SetPongHandler(func(string) error {
+		return c.SetReadDeadline(time.Now().Add(wsReadTimeout))
+	})
 
 	// 广播更新后的 peer 列表
 	p.broadcastPeerList(username)
@@ -87,6 +102,7 @@ func (p *P2PSignaling) HandleP2P(c *websocket.Conn) {
 		if err != nil {
 			break
 		}
+		_ = c.SetReadDeadline(time.Now().Add(wsReadTimeout))
 
 		var signal SignalMessage
 		if err := json.Unmarshal(msg, &signal); err != nil {
@@ -144,11 +160,9 @@ func (p *P2PSignaling) routeMessage(username string, sender *websocket.Conn, sig
 		if t.mu == nil {
 			continue
 		}
-		t.mu.Lock()
-		err := t.conn.WriteMessage(websocket.TextMessage, data)
-		t.mu.Unlock()
-		if err != nil {
-			slog.Warn("P2P：写入信令失败", "错误", err)
+		if err := writeWSText(t.conn, t.mu, data); err != nil {
+			slog.Warn("P2P：写入信令失败，关闭失效连接", "错误", err)
+			_ = t.conn.Close()
 		}
 	}
 }
@@ -191,11 +205,9 @@ func (p *P2PSignaling) broadcastPeerList(username string) {
 		if t.mu == nil {
 			continue
 		}
-		t.mu.Lock()
-		err := t.conn.WriteMessage(websocket.TextMessage, msg)
-		t.mu.Unlock()
-		if err != nil {
-			slog.Warn("P2P：广播 peer-list 失败", "错误", err)
+		if err := writeWSText(t.conn, t.mu, msg); err != nil {
+			slog.Warn("P2P：广播 peer-list 失败，关闭失效连接", "错误", err)
+			_ = t.conn.Close()
 		}
 	}
 }

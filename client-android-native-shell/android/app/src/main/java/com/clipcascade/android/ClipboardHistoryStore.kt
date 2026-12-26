@@ -6,6 +6,7 @@ import org.json.JSONObject
 
 data class ClipboardHistoryItem(
     val text: String,
+    val fullText: String = text,
     val type: String,
     val direction: String,
     val timestamp: Long,
@@ -21,6 +22,7 @@ object ClipboardHistoryStore {
     private const val PREFS_NAME = "clipcascade"
     private const val KEY_HISTORY = "ClipboardHistoryJson"
     private const val MAX_ITEMS = 50
+    private const val MAX_FULL_TEXT_CHARS = 65_536
 
     fun append(context: Context, text: String, direction: String) {
         val normalized = text.trim().replace("\n", " ")
@@ -30,6 +32,7 @@ object ClipboardHistoryStore {
 
         val item = JSONObject()
             .put("text", normalized.take(500))
+            .put("full_text", text.take(MAX_FULL_TEXT_CHARS))
             .put("type", "text")
             .put("direction", direction)
             .put("timestamp", System.currentTimeMillis())
@@ -158,9 +161,11 @@ object ClipboardHistoryStore {
             if (text.isBlank()) {
                 continue
             }
+            val fullText = item.optString("full_text").ifBlank { text }
             out.add(
                 ClipboardHistoryItem(
                     text = text,
+                    fullText = fullText,
                     type = item.optString("type", "text"),
                     direction = item.optString("direction", "sent"),
                     timestamp = item.optLong("timestamp", 0L),

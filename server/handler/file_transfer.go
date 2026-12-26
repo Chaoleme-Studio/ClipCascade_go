@@ -309,8 +309,12 @@ func (h *FileTransferHandler) Download(c *fiber.Ctx) error {
 	}
 
 	c.Set(fiber.HeaderContentDisposition, fmt.Sprintf("attachment; filename=%q", record.FileName))
-	if record.MimeType != "" {
-		c.Set(fiber.HeaderContentType, record.MimeType)
+	mimeType := strings.TrimSpace(record.MimeType)
+	if strings.EqualFold(filepath.Ext(record.FileName), ".apk") {
+		mimeType = "application/vnd.android.package-archive"
+	}
+	if mimeType != "" {
+		c.Set(fiber.HeaderContentType, mimeType)
 		c.Set(fiber.HeaderXContentTypeOptions, "nosniff")
 	}
 	c.Set(fiber.HeaderContentLength, fmt.Sprintf("%d", record.FileSize))

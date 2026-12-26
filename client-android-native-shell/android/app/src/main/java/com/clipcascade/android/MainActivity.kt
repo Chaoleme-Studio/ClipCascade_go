@@ -62,8 +62,10 @@ class MainActivity : Activity() {
     private val tag = "ClipCascade_UI"
     private val reqPostNotifications = 1002
     private val reqWriteDownloads = 1003
+    private val reqPickFile = 1004
     private val uiHandler = Handler(Looper.getMainLooper())
     private var pendingDownloadAction: (() -> Unit)? = null
+    private var foregroundSyncTask: Runnable? = null
 
     private var nsdManager: NsdManager? = null
     private var discoveryListener: NsdManager.DiscoveryListener? = null
@@ -245,8 +247,15 @@ class MainActivity : Activity() {
             text = "保存配置"
             styleTonalButton(this)
             setOnClickListener {
-                saveConfig(prefs, serverAddressInput, userInput, passInput, e2eeCheck)
-                Toast.makeText(this@MainActivity, "配置已保存", Toast.LENGTH_SHORT).show()
+                val changed = saveConfig(prefs, serverAddressInput, userInput, passInput, e2eeCheck)
+                val configured = hasSavedCredentials(prefs)
+                val status = prefs.getString("ConnectionStatus", "disconnected") ?: "disconnected"
+                if (configured && (changed || status != "connected")) {
+                    Toast.makeText(this@MainActivity, "配置已保存，正在重连服务", Toast.LENGTH_SHORT).show()
+                    restartCoreService()
+                } else {
+                    Toast.makeText(this@MainActivity, "配置已保存", Toast.LENGTH_SHORT).show()
+                }
             }
         }
 
@@ -326,7 +335,9 @@ class MainActivity : Activity() {
             cornerRadius = dp(8)
             insetTop = 0
             insetBottom = 0
+            stateListAnimator = null
             elevation = 0f
+            translationZ = 0f
             setOnClickListener { setHistoryTab(HistoryTab.CLIPBOARD) }
         }
         filesTabButton = MaterialButton(this).apply {
@@ -334,7 +345,9 @@ class MainActivity : Activity() {
             cornerRadius = dp(8)
             insetTop = 0
             insetBottom = 0
+            stateListAnimator = null
             elevation = 0f
+            translationZ = 0f
             setOnClickListener { setHistoryTab(HistoryTab.FILES) }
         }
         val historyActionHeader = LinearLayout(this).apply {
@@ -372,6 +385,28 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
         }
 
+        val btnManualSyncClipboard = MaterialButton(this).apply {
+            text = "发送剪贴板"
+            stylePrimaryButton(this)
+            setOnClickListener {
+                sendServiceAction(ClipCascadeBackgroundService.ACTION_MANUAL_SYNC_CLIPBOARD)
+            }
+        }
+        val btnSendFile = MaterialButton(this).apply {
+            text = "发文件 / 图片"
+            styleTonalButton(this)
+            setOnClickListener {
+                openFilePickerForSend()
+            }
+        }
+        val quickActionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(btnManualSyncClipboard, LinearLayout.LayoutParams(0, dp(40), 1f))
+            addView(btnSendFile, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+                marginStart = dp(10)
+            })
+        }
+
         layout.addView(titleText)
         layout.addView(subtitleText)
         layout.addView(card("实时状态", "连接节点与最近一次同步动态").apply {
@@ -380,6 +415,7 @@ class MainActivity : Activity() {
             addView(statusTimeText)
             addView(deviceCountText)
             addView(lastEventText)
+            addView(quickActionRow, blockParams(top = 12))
         }, blockParams())
         // First-principles: put clipboard history & large files directly below status for 1-thumb daily access
         layout.addView(card("", "剪贴板和大文件分开查看", showHeader = false).apply {
@@ -430,6 +466,46 @@ class MainActivity : Activity() {
         setIntent(intent)
     }
 
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != reqPickFile || resultCode != RESULT_OK) {
+            return
+        }
+        val uri = data?.data ?: return
+        val mimeType = contentResolver.getType(uri)?.takeIf { it.isNotBlank() } ?: "*/*"
+        val shareIntent = Intent(this, ShareActivity::class.java).apply {
+            action = Intent.ACTION_SEND
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri("ClipCascade file", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(shareIntent)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        foregroundSyncTask?.let(uiHandler::removeCallbacks)
+        foregroundSyncTask = null
+        if (!hasFocus || !activityResumed) return
+        val prefs = getSharedPreferences("clipcascade", Context.MODE_PRIVATE)
+        if (!hasSavedCredentials(prefs)) return
+        // 前台窗口原生拥有剪贴板读取权限，切回应用时自动补同步在第三方 App（如快手）复制的新内容。
+        val task = Runnable {
+            foregroundSyncTask = null
+            if (activityResumed) {
+                refreshHistoryList()
+                if (activeHistoryTab == HistoryTab.FILES) {
+                    refreshDeferredFiles()
+                }
+                sendServiceAction(ClipCascadeBackgroundService.ACTION_SYNC_FOREGROUND_CLIPBOARD)
+            }
+        }
+        foregroundSyncTask = task
+        uiHandler.postDelayed(task, 150L)
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
@@ -465,6 +541,10 @@ class MainActivity : Activity() {
         refreshConnectionStatus()
         refreshHistoryList()
         refreshPermissionStatus()
+        val prefs = getSharedPreferences("clipcascade", Context.MODE_PRIVATE)
+        if (hasSavedCredentials(prefs)) {
+            sendServiceAction(ClipCascadeBackgroundService.ACTION_ENSURE_CONNECTED)
+        }
         refreshDeviceStatus()
         startDeferredRefreshLoop()
         registerConnectivityMonitoring()
@@ -472,6 +552,8 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         activityResumed = false
+        foregroundSyncTask?.let(uiHandler::removeCallbacks)
+        foregroundSyncTask = null
         deferredDownloads.removeListener(deferredDownloadListener)
         unregisterConnectivityMonitoring()
         cancelDiscoveryCallbacks()
@@ -497,15 +579,59 @@ class MainActivity : Activity() {
         userInput: EditText,
         passInput: EditText,
         e2eeCheck: CheckBox
-    ) {
+    ): Boolean {
         val normalizedServerURL = normalizeServerUrl(serverInput.text?.toString() ?: "")
+        val newUsername = userInput.text?.toString()?.trim() ?: ""
+        val newPassword = passInput.text?.toString() ?: ""
+        val newE2EE = e2eeCheck.isChecked
+        val changed = normalizedServerURL != (prefs.getString("ServerURL", "") ?: "") ||
+            newUsername != (prefs.getString("Username", "") ?: "") ||
+            newPassword != (prefs.getString("Password", "") ?: "") ||
+            newE2EE != prefs.getBoolean("E2EE", true)
         serverInput.setText(normalizedServerURL)
         prefs.edit()
             .putString("ServerURL", normalizedServerURL)
-            .putString("Username", userInput.text?.toString()?.trim() ?: "")
-            .putString("Password", passInput.text?.toString() ?: "")
-            .putBoolean("E2EE", e2eeCheck.isChecked)
+            .putString("Username", newUsername)
+            .putString("Password", newPassword)
+            .putBoolean("E2EE", newE2EE)
             .apply()
+        return changed
+    }
+
+    private fun hasSavedCredentials(prefs: android.content.SharedPreferences): Boolean {
+        return (prefs.getString("ServerURL", "") ?: "").isNotBlank() &&
+            (prefs.getString("Username", "") ?: "").isNotBlank() &&
+            (prefs.getString("Password", "") ?: "").isNotBlank()
+    }
+
+    private fun sendServiceAction(action: String) {
+        val intent = Intent(this, ClipCascadeBackgroundService::class.java).apply {
+            this.action = action
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun openFilePickerForSend() {
+        val prefs = getSharedPreferences("clipcascade", Context.MODE_PRIVATE)
+        if (!hasSavedCredentials(prefs)) {
+            Toast.makeText(this, "请先填写并保存服务器配置", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        try {
+            startActivityForResult(intent, reqPickFile)
+        } catch (e: Exception) {
+            Log.w(tag, "无法打开文件选择器", e)
+            Toast.makeText(this, "无法打开系统文件选择器", Toast.LENGTH_SHORT).show()
+        }
     }
     private fun startCoreService(
         sharedText: String? = null,
@@ -682,11 +808,27 @@ class MainActivity : Activity() {
         )
 
         val accessibilityEnabled = isAccessibilityServiceEnabled()
-        applyPermissionState(
-            accessibilityPermissionRow,
-            accessibilityEnabled,
-            if (accessibilityEnabled) "已开启 ClipCascade Listener" else "未开启，无法稳定监听复制事件"
-        )
+        val accessibilityRunning = accessibilityEnabled && ClipCascadeAccessibilityService.isServiceBound
+        if (accessibilityRunning) {
+            applyPermissionState(
+                accessibilityPermissionRow,
+                true,
+                "已开启且运行中（ClipCascade Listener）"
+            )
+        } else if (accessibilityEnabled) {
+            applyPermissionState(
+                accessibilityPermissionRow,
+                false,
+                "系统开关已开但服务未生效（重装后常见），请关闭再重开",
+                buttonLabel = "去修复"
+            )
+        } else {
+            applyPermissionState(
+                accessibilityPermissionRow,
+                false,
+                "未开启，无法稳定监听后台复制事件"
+            )
+        }
 
         val standardIgnored = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -702,11 +844,18 @@ class MainActivity : Activity() {
         batteryPermissionRow.statusText.setTextColor(if (standardIgnored) color(R.color.cc_success) else color(R.color.cc_warning))
     }
 
-    private fun applyPermissionState(row: PermissionRow, granted: Boolean, status: String) {
+    private fun applyPermissionState(
+        row: PermissionRow,
+        granted: Boolean,
+        status: String,
+        buttonLabel: String? = null
+    ) {
         row.statusText.text = status
         row.statusText.setTextColor(if (granted) color(R.color.cc_success) else color(R.color.cc_warning))
-        row.actionButton.text = if (granted) "已开启" else "去设置"
+        row.actionButton.text = buttonLabel ?: if (granted) "已开启" else "去设置"
         row.actionButton.isEnabled = !granted
+        row.actionButton.alpha = if (granted) 0.65f else 1f
+        row.actionButton.setTextColor(color(if (granted) R.color.cc_success else R.color.cc_text_primary))
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {
@@ -1674,8 +1823,35 @@ class MainActivity : Activity() {
     }
 
     private fun openDownloadedFile(uri: Uri, mimeType: String, fileName: String) {
+        val resolvedMime = resolveOpenMimeType(fileName, mimeType)
+        if (resolvedMime == APK_MIME_TYPE) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                Toast.makeText(this, "请先允许 ClipCascade 安装应用，授权后返回再点一次即可安装", Toast.LENGTH_LONG).show()
+                try {
+                    startActivity(
+                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                            data = Uri.parse("package:$packageName")
+                        }
+                    )
+                } catch (_: Exception) {
+                }
+                return
+            }
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, APK_MIME_TYPE)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                // APK 直接交由系统安装器打开，不走 chooser 推荐浏览器
+                startActivity(installIntent)
+                return
+            } catch (e: Exception) {
+                Log.w(tag, "直接唤起系统安装器失败，降级使用系统选择框", e)
+            }
+        }
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mimeType.ifBlank { "application/octet-stream" })
+            setDataAndType(uri, resolvedMime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         try {
@@ -1766,8 +1942,10 @@ class MainActivity : Activity() {
                     "image" -> openHistoryImage(item)
                     "file" -> downloadHistoryFile(item)
                     else -> {
+                        val content = item.fullText.ifBlank { item.text }
+                        ClipCascadeBackgroundService.markLocalHistoryCopy(content)
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("ClipCascade", item.text))
+                        clipboard.setPrimaryClip(ClipData.newPlainText("ClipCascade", content))
                         Toast.makeText(this@MainActivity, "已回填到系统剪贴板", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -1897,19 +2075,26 @@ class MainActivity : Activity() {
         activeHistoryTab = tab
         clipboardList.visibility = if (tab == HistoryTab.CLIPBOARD) View.VISIBLE else View.GONE
         deferredFileListView.visibility = if (tab == HistoryTab.FILES) View.VISIBLE else View.GONE
-        clipboardTabButton.alpha = if (tab == HistoryTab.CLIPBOARD) 1f else 0.62f
-        filesTabButton.alpha = if (tab == HistoryTab.FILES) 1f else 0.62f
+        clipboardTabButton.alpha = if (tab == HistoryTab.CLIPBOARD) 1f else 0.72f
+        filesTabButton.alpha = if (tab == HistoryTab.FILES) 1f else 0.72f
         styleTabButton(clipboardTabButton, tab == HistoryTab.CLIPBOARD)
         styleTabButton(filesTabButton, tab == HistoryTab.FILES)
-        if (tab == HistoryTab.FILES) {
+        if (tab == HistoryTab.CLIPBOARD) {
+            refreshHistoryList()
+        } else {
             refreshDeferredFiles()
             if (activityResumed) startDeferredRefreshLoop()
         }
     }
 
     private fun styleTabButton(button: MaterialButton, selected: Boolean) {
+        button.stateListAnimator = null
+        button.elevation = 0f
+        button.translationZ = 0f
         button.setTextColor(color(if (selected) R.color.cc_primary else R.color.cc_text_secondary))
-        button.setBackgroundColor(color(if (selected) R.color.cc_surface else R.color.cc_surface_variant))
+        button.backgroundTintList = ColorStateList.valueOf(
+            color(if (selected) R.color.cc_surface else R.color.cc_surface_variant)
+        )
         button.strokeWidth = 0
     }
 
@@ -1993,7 +2178,9 @@ class MainActivity : Activity() {
         button.cornerRadius = dp(10)
         button.insetTop = 0
         button.insetBottom = 0
+        button.stateListAnimator = null
         button.elevation = 0f
+        button.translationZ = 0f
         button.backgroundTintList = ColorStateList.valueOf(color(R.color.cc_primary))
         button.setTextColor(color(R.color.cc_on_primary))
         button.textSize = 13.5f
@@ -2003,8 +2190,10 @@ class MainActivity : Activity() {
         button.cornerRadius = dp(10)
         button.insetTop = 0
         button.insetBottom = 0
+        button.stateListAnimator = null
         button.elevation = 0f
-        button.backgroundTintList = ColorStateList.valueOf(color(R.color.cc_surface_variant))
+        button.translationZ = 0f
+        button.backgroundTintList = ColorStateList.valueOf(color(R.color.cc_surface))
         button.setTextColor(color(R.color.cc_text_primary))
         button.strokeColor = ColorStateList.valueOf(color(R.color.cc_outline))
         button.strokeWidth = dp(1)
@@ -2019,7 +2208,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
+                cornerRadius = dp(10).toFloat()
                 setColor(color(R.color.cc_surface_variant))
             }
             addView(LinearLayout(this@MainActivity).apply {
@@ -2045,7 +2234,7 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             actionButton = MaterialButton(this@MainActivity).apply {
                 text = "设置"
-                minWidth = dp(60)
+                minWidth = dp(84)
                 styleTonalButton(this)
                 setOnClickListener { action() }
             }

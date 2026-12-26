@@ -45,9 +45,13 @@ type pendingSend struct {
 }
 
 const (
-	pendingSendLimit = 20 // 重发队列上限，超出丢弃最旧
-	dedupWindow      = 10 * time.Minute
-	dedupCap         = 256
+	pendingSendLimit    = 20 // 重发队列上限，超出丢弃最旧
+	dedupWindow         = 10 * time.Minute
+	dedupCap            = 256
+	wsHandshakeTimeout  = 10 * time.Second
+	wsWriteTimeout      = 2 * time.Second
+	wsHeartbeatInterval = 20 * time.Second
+	wsReadTimeout       = 90 * time.Second
 )
 
 // Engine 是用于 mobile 剪贴板同步的主要 Go engine。
@@ -238,7 +242,7 @@ func (e *Engine) sendEncodedBody(body string) error {
 	}
 	sendFrame := protocol.SendFrame("/app/cliptext", body)
 	e.writeMu.Lock()
-	_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	_ = conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
 	err := conn.WriteMessage(websocket.TextMessage, sendFrame.Encode())
 	e.writeMu.Unlock()
 	if err != nil {
@@ -367,6 +371,10 @@ func (e *Engine) deriveKey() error {
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("user-info returned HTTP %d", resp.StatusCode)
+	}
+
 	var info struct {
 		Salt       string `json:"salt"`
 		HashRounds int    `json:"hash_rounds"`
@@ -402,13 +410,13 @@ func (e *Engine) connectWS() error {
 		header.Add("Cookie", c.String())
 	}
 
-	dialer := websocket.Dialer{HandshakeTimeout: 5 * time.Second}
+	dialer := websocket.Dialer{HandshakeTimeout: wsHandshakeTimeout}
 	conn, _, err := dialer.Dial(wsURL, header)
 	if err != nil {
 		return err
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-	_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(wsHandshakeTimeout))
+	_ = conn.SetWriteDeadline(time.Now().Add(wsHandshakeTimeout))
 
 	// STOMP handshake（修复记录：旧实现忽略握手期的全部写错误）
 	if err := conn.WriteMessage(websocket.TextMessage, protocol.ConnectFrame("1.1", "localhost").Encode()); err != nil {
@@ -430,9 +438,9 @@ func (e *Engine) connectWS() error {
 		conn.Close()
 		return fmt.Errorf("STOMP SUBSCRIBE write: %w", err)
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(35 * time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(wsReadTimeout))
 	conn.SetPongHandler(func(string) error {
-		return conn.SetReadDeadline(time.Now().Add(35 * time.Second))
+		return conn.SetReadDeadline(time.Now().Add(wsReadTimeout))
 	})
 
 	e.mu.Lock()
@@ -488,10 +496,16 @@ func (e *Engine) readLoop() {
 		_, msg, err := conn.ReadMessage()
 		if err != nil {
 			log.Println("bridge: ws read error:", err)
+			e.mu.Lock()
+			if e.wsConn == conn {
+				e.wsConn = nil
+			}
+			e.connected = false
+			e.mu.Unlock()
+			_ = conn.Close()
 			if e.isStopped() {
 				return
 			}
-			e.setConnected(false)
 			e.notifyStatus("reconnecting")
 			if rErr := e.reconnectLoop(); rErr != nil {
 				e.notifyStatus("disconnected")
@@ -499,7 +513,7 @@ func (e *Engine) readLoop() {
 			}
 			continue
 		}
-		_ = conn.SetReadDeadline(time.Now().Add(35 * time.Second))
+		_ = conn.SetReadDeadline(time.Now().Add(wsReadTimeout))
 
 		frame, err := protocol.ParseFrame(msg)
 		if err != nil || frame.Command != "MESSAGE" {
@@ -542,7 +556,7 @@ func (e *Engine) reconnectLoop() error {
 }
 
 func (e *Engine) heartbeatLoop() {
-	ticker := time.NewTicker(10 * time.Second)
+	ticker := time.NewTicker(wsHeartbeatInterval)
 	defer ticker.Stop()
 
 	for {
@@ -590,25 +604,43 @@ func (e *Engine) isStopped() bool {
 
 func (e *Engine) handleIncomingData(body string) {
 	var clipData *protocol.ClipboardData
+	var decodeErr error
 
 	e.mu.Lock()
 	encKey := e.encKey
 	e.mu.Unlock()
-	if e.e2ee && encKey != nil && looksLikeEncryptedEnvelope(body) {
+	if looksLikeEncryptedEnvelope(body) {
+		if !e.e2ee {
+			log.Println("bridge: received E2EE encrypted message while local E2EE is disabled")
+			e.notifyStatus("e2ee_mismatch")
+			return
+		}
+		if encKey == nil {
+			log.Println("bridge: received E2EE encrypted message before encryption key is ready")
+			e.notifyStatus("e2ee_error")
+			return
+		}
 		encrypted, err := pkgcrypto.DecodeFromJSONString(body)
 		if err != nil {
+			log.Println("bridge: failed to decode encrypted envelope:", err)
+			e.notifyStatus("e2ee_error")
 			return
 		}
 		plaintext, err := pkgcrypto.Decrypt(encKey, encrypted)
 		if err != nil {
+			log.Println("bridge: failed to decrypt incoming clipboard message:", err)
+			e.notifyStatus("e2ee_error")
 			return
 		}
-		clipData, _ = protocol.DecodeClipboardData(plaintext)
+		clipData, decodeErr = protocol.DecodeClipboardData(plaintext)
 	} else {
-		clipData, _ = protocol.DecodeClipboardData([]byte(body))
+		clipData, decodeErr = protocol.DecodeClipboardData([]byte(body))
 	}
 
-	if clipData == nil || e.callback == nil {
+	if decodeErr != nil || clipData == nil || clipData.Type == "" || e.callback == nil {
+		if decodeErr != nil {
+			log.Println("bridge: ignored undecodable clipboard payload:", decodeErr)
+		}
 		return
 	}
 

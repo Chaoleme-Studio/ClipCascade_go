@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       release_ref:
-        description: "Optional Git ref to build (for example v2.9)"
+        description: "Optional Git ref to build (for example v2.10)"
         required: false
         default: ""
 
@@ -339,7 +339,7 @@ jobs:
           APK=build/ClipCascade-Android-Installable.apk
           TOOLS="$ANDROID_SDK_ROOT/build-tools/34.0.0"
           "$TOOLS/aapt" dump badging "$APK" > build/android-package-badging.txt
-          grep -m1 "^package:.*versionCode='29' versionName='2.9'" build/android-package-badging.txt
+          grep -m1 "^package:.*versionCode='30' versionName='2.10'" build/android-package-badging.txt
           "$TOOLS/apksigner" verify --verbose "$APK"
       - uses: actions/upload-artifact@v4
         with:
@@ -400,5 +400,5 @@ jobs:
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          body_path: CHANGELOG-2.9.md
+          body_path: _docs/changelogs/CHANGELOG-2.10.md
           files: artifacts/*

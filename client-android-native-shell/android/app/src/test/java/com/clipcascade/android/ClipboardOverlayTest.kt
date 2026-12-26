@@ -229,16 +229,79 @@ class ClipboardOverlayTest {
         assertTrue(connectedEngine.sent.await(2, TimeUnit.SECONDS))
         assertEquals("connected clipboard", connectedEngine.payload)
     }
+
+    @Test
+    fun foregroundSyncSendsNewClipboardOnceWithoutCreatingOverlay() {
+        ReflectionHelpers.setField(service, "engine", connectedEngine)
+        service.getSystemService(ClipboardManager::class.java)
+            .setPrimaryClip(ClipData.newPlainText("kuaishou", "https://www.kuaishou.com/profile/3xdwjy4mhdg3zac?source=PROFILE"))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(connectedEngine.sent.await(2, TimeUnit.SECONDS))
+        val sendCountAfterFirst = connectedEngine.sendCount
+
+        // Repeated foreground focus with same text must not duplicate send or open overlay.
+        service.onStartCommand(Intent(service, ClipCascadeBackgroundService::class.java).apply {
+            action = ClipCascadeBackgroundService.ACTION_SYNC_FOREGROUND_CLIPBOARD
+        }, 0, 2)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(sendCountAfterFirst, connectedEngine.sendCount)
+        assertTrue(addedWindows.isEmpty())
+    }
+
+    @Test
+    fun tappingHistoryToCopyDoesNotEchoBackToServer() {
+        ReflectionHelpers.setField(service, "engine", connectedEngine)
+        ClipCascadeBackgroundService.markLocalHistoryCopy("already synced text")
+        service.getSystemService(ClipboardManager::class.java)
+            .setPrimaryClip(ClipData.newPlainText("ClipCascade", "already synced text"))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, connectedEngine.sendCount)
+    }
+
+    @Test
+    fun e2eeMismatchUpdatesStatusWithClearError() {
+        service.onStatusChange("e2ee_mismatch")
+        shadowOf(Looper.getMainLooper()).idle()
+        val prefs = service.getSharedPreferences("clipcascade", Context.MODE_PRIVATE)
+        assertEquals("error", prefs.getString("ConnectionStatus", ""))
+        assertTrue(prefs.getString("ConnectionDetail", "").orEmpty().contains("E2EE"))
+    }
+
+    @Test
+    fun overlayFocusCallbackReadsAndRemovesWindowImmediately() {
+        ReflectionHelpers.setField(service, "engine", connectedEngine)
+        service.getSystemService(ClipboardManager::class.java)
+            .setPrimaryClip(ClipData.newPlainText("fast", "fast sync payload"))
+        // Reset send latch/count and clear loopback guard so we test requestClipboardReadForSync path directly
+        val freshEngine = TestSyncEngine()
+        ReflectionHelpers.setField(service, "engine", freshEngine)
+        ReflectionHelpers.setField(service, "lastWrittenText", null)
+        service.requestClipboardReadForSync()
+        shadowOf(Looper.getMainLooper()).idle()
+        val overlay = ReflectionHelpers.getField<View?>(service, "overlayLayout")
+        assertTrue(overlay != null)
+
+        overlay!!.onWindowFocusChanged(true)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertTrue(freshEngine.sent.await(2, TimeUnit.SECONDS))
+        assertEquals("fast sync payload", freshEngine.payload)
+        val manager = service.getSystemService(WindowManager::class.java)
+        assertTrue(Shadow.extract<ShadowWindowManagerImpl>(manager).views.isEmpty())
+    }
 }
 
 private class TestSyncEngine : ClipboardSyncEngine {
     override var isConnected = true
     val sent = CountDownLatch(1)
     @Volatile var payload: String? = null
+    @Volatile var sendCount: Int = 0
     override fun reconnectNow() { isConnected = false }
     override fun sendClipboard(payload: String, payloadType: String) {
         check(payloadType == "text")
         this.payload = payload
+        sendCount++
         sent.countDown()
     }
     override fun deviceCounts() = "2,1"

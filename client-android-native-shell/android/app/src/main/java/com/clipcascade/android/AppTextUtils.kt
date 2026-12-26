@@ -3,10 +3,35 @@ package com.clipcascade.android
 import android.os.Build
 import android.content.Context
 import android.content.pm.PackageManager
+import android.webkit.MimeTypeMap
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+const val APK_MIME_TYPE = "application/vnd.android.package-archive"
+
+fun resolveOpenMimeType(fileName: String, rawMimeType: String?): String {
+    val ext = fileName.substringAfterLast('.', "").trim().lowercase(Locale.ROOT)
+    if (ext == "apk") {
+        return APK_MIME_TYPE
+    }
+    val cleaned = rawMimeType
+        ?.substringBefore(';')
+        ?.trim()
+        ?.lowercase(Locale.ROOT)
+        .orEmpty()
+    if (cleaned.isNotBlank() && cleaned != "application/octet-stream" && cleaned != "*/*") {
+        return cleaned
+    }
+    if (ext.isNotBlank()) {
+        val guessed = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+        if (!guessed.isNullOrBlank()) {
+            return guessed
+        }
+    }
+    return "application/octet-stream"
+}
 
 fun formatTime(timestamp: Long): String {
     return SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(timestamp))

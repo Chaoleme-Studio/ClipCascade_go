@@ -141,6 +141,41 @@ class ClipboardAccessibilityTest {
         assertNull(application.nextStartedService)
     }
 
+    @Test
+    fun kuaishouAndChineseAppCopyButtonVariantsTriggerSync() {
+        for (label in listOf(
+            "复制主页链接", "复制口令", "复制快手号", "复制分享链接", "一键复制", "拷贝链接", "Copy profile link"
+        )) {
+            event(AccessibilityEvent.TYPE_VIEW_CLICKED, label, sourcePackage = "com.smile.gifmaker")
+            idle(1500)
+            assertSyncRequested()
+        }
+    }
+
+    @Test
+    fun chineseCopiedToastsWithMiddleWordsTriggerSync() {
+        for (label in listOf("复制链接成功", "复制口令成功", "链接已复制", "已拷贝到剪贴板")) {
+            event(AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED, label, sourcePackage = "com.smile.gifmaker")
+            idle(1500)
+            assertSyncRequested()
+        }
+    }
+
+    @Test
+    fun keyboardAppClicksDoNotTriggerSync() {
+        event(AccessibilityEvent.TYPE_VIEW_CLICKED, "复制", sourcePackage = "com.sohu.inputmethod.sogou")
+        idle(1500)
+        assertNull(application.nextStartedService)
+    }
+
+    @Test
+    fun serviceTracksActualBoundState() {
+        ReflectionHelpers.callInstanceMethod<Any?>(service, "onServiceConnected")
+        assertEquals(true, ClipCascadeAccessibilityService.isServiceBound)
+        service.onUnbind(android.content.Intent())
+        assertEquals(false, ClipCascadeAccessibilityService.isServiceBound)
+    }
+
     private fun event(
         type: Int,
         label: String? = null,

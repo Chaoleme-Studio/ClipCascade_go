@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/gofiber/contrib/websocket"
 
@@ -13,6 +14,11 @@ import (
 	"github.com/clipcascade/pkg/protocol"
 	"github.com/clipcascade/pkg/sizefmt"
 	"github.com/clipcascade/server/automation"
+)
+
+const (
+	wsWriteTimeout = 10 * time.Second
+	wsReadTimeout  = 180 * time.Second
 )
 
 // WSHub 管理所有活动的 WebSocket 连接并在 users 之间路由 STOMP 消息。
@@ -113,16 +119,15 @@ func (h *WSHub) Broadcast(username string, sender *websocket.Conn, data []byte) 
 	h.mu.RUnlock()
 
 	for _, t := range targets {
-		h.totalOutboundMsgs.Add(1)
 		if t.mu == nil {
 			continue
 		}
-		t.mu.Lock()
-		err := t.conn.WriteMessage(websocket.TextMessage, data)
-		t.mu.Unlock()
-		if err != nil {
-			slog.Warn("WS：写入错误", "用户名", username, "错误", err)
+		if err := writeWSText(t.conn, t.mu, data); err != nil {
+			slog.Warn("WS：写入错误，关闭失效连接", "用户名", username, "IP", t.conn.RemoteAddr().String(), "错误", err)
+			_ = t.conn.Close()
+			continue
 		}
+		h.totalOutboundMsgs.Add(1)
 	}
 }
 
@@ -152,17 +157,25 @@ func (h *WSHub) SendToUser(username string, data []byte) int {
 		if t.mu == nil {
 			continue
 		}
-		t.mu.Lock()
-		err := t.conn.WriteMessage(websocket.TextMessage, data)
-		t.mu.Unlock()
-		if err != nil {
-			slog.Warn("WS：服务端推送写入错误", "用户名", username, "错误", err)
+		if err := writeWSText(t.conn, t.mu, data); err != nil {
+			slog.Warn("WS：服务端推送写入错误，关闭失效连接", "用户名", username, "IP", t.conn.RemoteAddr().String(), "错误", err)
+			_ = t.conn.Close()
 			continue
 		}
 		h.totalOutboundMsgs.Add(1)
 		sent++
 	}
 	return sent
+}
+
+func writeWSText(conn *websocket.Conn, mu *sync.Mutex, data []byte) error {
+	if conn == nil || mu == nil {
+		return nil
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	_ = conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
+	return conn.WriteMessage(websocket.TextMessage, data)
 }
 
 // HandleWebSocket 是 Fiber WebSocket 升级 handler。
@@ -191,6 +204,17 @@ func (h *WSHub) HandleWebSocket(c *websocket.Conn) {
 	defer h.Unregister(username, c)
 	defer c.Close()
 
+	// 僵尸连接清理：客户端心跳（桌面 30s / 移动 20s）或任意消息都会刷新读截止时间；
+	// 若手机进入深度休眠或切网造成 TCP 半开连接，超期后自动断开释放名额。
+	_ = c.SetReadDeadline(time.Now().Add(wsReadTimeout))
+	c.SetPingHandler(func(appData string) error {
+		_ = c.SetReadDeadline(time.Now().Add(wsReadTimeout))
+		return c.WriteControl(websocket.PongMessage, []byte(appData), time.Now().Add(wsWriteTimeout))
+	})
+	c.SetPongHandler(func(string) error {
+		return c.SetReadDeadline(time.Now().Add(wsReadTimeout))
+	})
+
 	subscriptionID := ""
 
 	for {
@@ -199,6 +223,7 @@ func (h *WSHub) HandleWebSocket(c *websocket.Conn) {
 			// 正常关闭或错误
 			break
 		}
+		_ = c.SetReadDeadline(time.Now().Add(wsReadTimeout))
 
 		h.totalInboundMsgs.Add(1)
 
@@ -210,9 +235,12 @@ func (h *WSHub) HandleWebSocket(c *websocket.Conn) {
 
 		switch frame.Command {
 		case "CONNECT":
-			// 回复 CONNECTED
+			// 回复 CONNECTED（走写锁与超时控制，避免与并发广播写冲突）
 			resp := protocol.ConnectedFrame("1.1")
-			c.WriteMessage(websocket.TextMessage, resp.Encode())
+			if err := h.writeConnText(c, resp.Encode()); err != nil {
+				slog.Warn("WS：回复 CONNECTED 失败", "用户名", username, "错误", err)
+				return
+			}
 
 		case "SUBSCRIBE":
 			subscriptionID = frame.Get("id")
@@ -301,20 +329,19 @@ func (h *WSHub) sendNotice(conn *websocket.Conn, subscriptionID string, destinat
 	}
 	msgFrame := protocol.MessageFrame(destination, subscriptionID, "", string(body))
 
-	h.mu.RLock()
-	lock := h.writeLocks[conn]
-	h.mu.RUnlock()
-	if lock == nil {
-		return
-	}
-	lock.Lock()
-	err = conn.WriteMessage(websocket.TextMessage, msgFrame.Encode())
-	lock.Unlock()
-	if err != nil {
+	if err := h.writeConnText(conn, msgFrame.Encode()); err != nil {
 		slog.Warn("WS：自动化通知写入错误", "错误", err)
+		_ = conn.Close()
 		return
 	}
 	h.totalOutboundMsgs.Add(1)
+}
+
+func (h *WSHub) writeConnText(conn *websocket.Conn, data []byte) error {
+	h.mu.RLock()
+	lock := h.writeLocks[conn]
+	h.mu.RUnlock()
+	return writeWSText(conn, lock, data)
 }
 
 // Stats 返回当前 hub 统计信息。

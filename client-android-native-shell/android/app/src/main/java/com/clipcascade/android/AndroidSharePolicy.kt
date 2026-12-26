@@ -5,13 +5,17 @@ object AndroidSharePolicy {
     const val MAX_AUTO_RELAY_BYTES: Long = 25L * 1024L * 1024L
 
     fun classify(mimeType: String?, sizeBytes: Long?, hasStream: Boolean = false): ShareDecision {
-        val normalizedType = mimeType?.trim().orEmpty()
-        if (normalizedType == "text/plain" && !hasStream) {
+        val normalizedType = mimeType
+            ?.substringBefore(';')
+            ?.trim()
+            ?.lowercase()
+            .orEmpty()
+        if ((normalizedType == "text/plain" || normalizedType.startsWith("text/")) && !hasStream) {
             return ShareDecision.DirectText
         }
         if (normalizedType.startsWith("image/")) {
             return if (sizeBytes != null && sizeBytes > MAX_AUTO_RELAY_BYTES) {
-                ShareDecision.TooLarge
+                if (hasStream) ShareDecision.DeferredFile else ShareDecision.TooLarge
             } else {
                 ShareDecision.DirectImage
             }

@@ -5,10 +5,12 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.PixelFormat
 import android.net.ConnectivityManager
 import android.net.Network
@@ -22,6 +24,7 @@ import android.util.Log
 import android.view.WindowManager
 import android.webkit.MimeTypeMap
 import android.widget.LinearLayout
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import bridge.bridge.Bridge
 import bridge.bridge.MessageCallback
@@ -43,6 +46,9 @@ class ClipCascadeBackgroundService : Service(), MessageCallback {
         const val ACTION_SEND_SHARED_IMAGE = "com.clipcascade.android.action.SEND_SHARED_IMAGE"
         const val ACTION_SEND_SHARED_FILE_OFFER = "com.clipcascade.android.action.SEND_SHARED_FILE_OFFER"
         const val ACTION_SYNC_CLIPBOARD_NOW = "com.clipcascade.android.action.SYNC_CLIPBOARD_NOW"
+        const val ACTION_SYNC_FOREGROUND_CLIPBOARD = "com.clipcascade.android.action.SYNC_FOREGROUND_CLIPBOARD"
+        const val ACTION_MANUAL_SYNC_CLIPBOARD = "com.clipcascade.android.action.MANUAL_SYNC_CLIPBOARD"
+        const val ACTION_ENSURE_CONNECTED = "com.clipcascade.android.action.ENSURE_CONNECTED"
         const val ACTION_REFRESH_DEVICE_COUNTS = "com.clipcascade.android.action.REFRESH_DEVICE_COUNTS"
         const val ACTION_HISTORY_CHANGED = "com.clipcascade.android.action.HISTORY_CHANGED"
         const val EXTRA_STATUS = "com.clipcascade.android.extra.STATUS"
@@ -55,9 +61,20 @@ class ClipCascadeBackgroundService : Service(), MessageCallback {
         const val EXTRA_SYNC_TARGETS = "com.clipcascade.android.extra.SYNC_TARGETS"
 
         // 回环守卫时间窗：本地写入/收到某文本后的短时间内，不再把相同文本重新发出去
-        const val LOOPBACK_GUARD_MS = 5_000L
+        const val LOOPBACK_GUARD_MS = 2_000L
         // 引擎启动失败后的自动重试间隔
         const val ENGINE_RETRY_DELAY_MS = 15_000L
+
+        // 供 MainActivity 回填历史记录时抑制回环重发
+        @Volatile
+        private var suppressedHistoryCopyText: String? = null
+        @Volatile
+        private var suppressedHistoryCopyAt: Long = 0L
+
+        fun markLocalHistoryCopy(text: String) {
+            suppressedHistoryCopyText = text
+            suppressedHistoryCopyAt = System.currentTimeMillis()
+        }
     }
     
     private val notificationId = 1001
@@ -87,17 +104,54 @@ class ClipCascadeBackgroundService : Service(), MessageCallback {
     private var lastWrittenText: String? = null
     @Volatile
     private var lastWrittenAt: Long = 0L
+    // 记录最近一次已同步（发送或接收）的文本，供切回前台自动补同步去重
+    @Volatile
+    private var lastSyncedText: String? = null
 
     private var sendWakeLock: PowerManager.WakeLock? = null
+    private var lastActiveNetwork: Network? = null
+    private var screenReceiverRegistered = false
 
-    // 网络恢复回调：Doze/断网导致 WS 死链后，onAvailable 会主动拉起引擎重连与补发
+    // 亮屏/解锁时立即唤醒断线退避，减少息屏休眠后的假断线等待
+    private val screenWakeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            if (action == Intent.ACTION_USER_PRESENT || action == Intent.ACTION_SCREEN_ON) {
+                mainHandler.post {
+                    if (destroyed) return@post
+                    val current = engine
+                    if (current == null && !engineStarting) {
+                        Log.i(TAG, "📱 屏幕唤醒，启动同步引擎")
+                        startEngineIfNeeded()
+                    } else if (current != null && !current.isConnected) {
+                        Log.i(TAG, "📱 屏幕唤醒且引擎未连接，立即触发重连")
+                        current.reconnectNow()
+                    }
+                }
+            }
+        }
+    }
+
+    // 网络恢复回调：仅在实际切换网络或引擎断线时重连，避免注册回调瞬间误杀健康连接
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            Log.i(TAG, "🌐 网络恢复可用，触发引擎重连/补发")
             mainHandler.post {
-                cancelClipboardRead("network changed")
-                engine?.reconnectNow()
-                startEngineIfNeeded()
+                if (destroyed) return@post
+                val previous = lastActiveNetwork
+                lastActiveNetwork = network
+                val connected = engine?.isConnected == true
+                if (previous == null) {
+                    if (engine == null && !engineStarting) {
+                        startEngineIfNeeded()
+                    }
+                    return@post
+                }
+                if (previous != network || !connected) {
+                    Log.i(TAG, "🌐 网络切换或恢复可用，触发引擎重连/补发")
+                    cancelClipboardRead("network changed")
+                    engine?.reconnectNow()
+                    startEngineIfNeeded()
+                }
             }
         }
     }
@@ -140,42 +194,94 @@ class ClipCascadeBackgroundService : Service(), MessageCallback {
         } catch (e: Exception) {
             Log.w(TAG, "注册网络回调失败: ${e.message}")
         }
+
+        try {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_SCREEN_ON)
+            }
+            ContextCompat.registerReceiver(this, screenWakeReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            screenReceiverRegistered = true
+        } catch (e: Exception) {
+            Log.w(TAG, "注册亮屏监听失败: ${e.message}")
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        Log.i(TAG, "🚀 后台服务已启动 (onStartCommand)")
+        Log.i(TAG, "🚀 后台服务已启动 (onStartCommand): action=${intent?.action}")
         // 复制事件不负责拉起连接重试；离线时不能为了读取剪贴板抢窗口焦点。
         if (intent?.action == ACTION_SYNC_CLIPBOARD_NOW) {
             requestClipboardReadForSync()
             return START_STICKY
         }
         startEngineIfNeeded()
-        if (intent?.action == ACTION_REFRESH_DEVICE_COUNTS) {
-            refreshDeviceCounts()
-        } else if (intent?.action == ACTION_SEND_SHARED_TEXT) {
-            val sharedText = intent.getStringExtra(EXTRA_SHARED_TEXT)?.trim().orEmpty()
-            if (sharedText.isNotBlank()) {
-                sendSharedPayloadWhenReady(sharedText, "text")
+        when (intent?.action) {
+            ACTION_ENSURE_CONNECTED -> {
+                if (engine != null && engine?.isConnected != true) {
+                    engine?.reconnectNow()
+                }
             }
-        } else if (intent?.action == ACTION_SEND_SHARED_IMAGE) {
-            val imagePath = intent.getStringExtra(EXTRA_SHARED_IMAGE_PATH)?.trim().orEmpty()
-            val sharedImage = if (imagePath.isNotBlank()) {
-                readImagePayloadFromFile(imagePath)
-            } else {
-                intent.getStringExtra(EXTRA_SHARED_IMAGE)?.trim().orEmpty()
+            ACTION_SYNC_FOREGROUND_CLIPBOARD -> {
+                if (engine?.isConnected == true) {
+                    mainHandler.post {
+                        readClipboardAndSyncToServer(onlyIfChangedSinceLastSync = true)
+                    }
+                }
             }
-            if (sharedImage.isNotBlank()) {
-                sendSharedPayloadWhenReady(sharedImage, "image", imagePath)
+            ACTION_MANUAL_SYNC_CLIPBOARD -> {
+                handleManualSyncRequest()
             }
-        } else if (intent?.action == ACTION_SEND_SHARED_FILE_OFFER) {
-            val sharedFileOffer = intent.getStringExtra(EXTRA_SHARED_FILE_OFFER)?.trim().orEmpty()
-            if (sharedFileOffer.isNotBlank()) {
-                sendSharedPayloadWhenReady(sharedFileOffer, "file_offer")
+            ACTION_REFRESH_DEVICE_COUNTS -> {
+                refreshDeviceCounts()
+            }
+            ACTION_SEND_SHARED_TEXT -> {
+                val sharedText = intent.getStringExtra(EXTRA_SHARED_TEXT)?.trim().orEmpty()
+                if (sharedText.isNotBlank()) {
+                    sendSharedPayloadWhenReady(sharedText, "text")
+                }
+            }
+            ACTION_SEND_SHARED_IMAGE -> {
+                val imagePath = intent.getStringExtra(EXTRA_SHARED_IMAGE_PATH)?.trim().orEmpty()
+                val sharedImage = if (imagePath.isNotBlank()) {
+                    readImagePayloadFromFile(imagePath)
+                } else {
+                    intent.getStringExtra(EXTRA_SHARED_IMAGE)?.trim().orEmpty()
+                }
+                if (sharedImage.isNotBlank()) {
+                    sendSharedPayloadWhenReady(sharedImage, "image", imagePath)
+                }
+            }
+            ACTION_SEND_SHARED_FILE_OFFER -> {
+                val sharedFileOffer = intent.getStringExtra(EXTRA_SHARED_FILE_OFFER)?.trim().orEmpty()
+                if (sharedFileOffer.isNotBlank()) {
+                    sendSharedPayloadWhenReady(sharedFileOffer, "file_offer")
+                }
             }
         }
         
         // 保证服务被杀后系统自动重启它
         return START_STICKY
+    }
+
+    private fun handleManualSyncRequest() {
+        mainHandler.post {
+            if (destroyed) return@post
+            val current = engine
+            if (current == null || !current.isConnected) {
+                current?.reconnectNow()
+                startEngineIfNeeded()
+                Toast.makeText(this, "尚未连接到服务器，正在尝试重连", Toast.LENGTH_SHORT).show()
+                return@post
+            }
+            val sentDirectly = readClipboardAndSyncToServer(force = true)
+            if (sentDirectly) {
+                Toast.makeText(this, "已发送当前剪贴板", Toast.LENGTH_SHORT).show()
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                requestClipboardReadForSync(force = true, notifyUser = true)
+            } else {
+                Toast.makeText(this, "剪贴板为空或非文本", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? {
@@ -184,9 +290,10 @@ class ClipCascadeBackgroundService : Service(), MessageCallback {
 
     /**
      * Android 10+ 后台读取需要窗口焦点，仅由明确的复制事件触发。
-     * addView 后焦点授予是异步的，等窗口拿到焦点再读；窗口不能成为输入法目标。
+     * addView 后焦点授予是异步的：优先通过 onWindowFocusChanged 毫秒级回调立即读取；
+     * 若部分国产 ROM 不回调 hasWindowFocus，则通过短间隔提前试读并在 ~800ms 内收敛，避免 2.5s+ 干等。
      */
-    fun requestClipboardReadForSync() {
+    fun requestClipboardReadForSync(force: Boolean = false, notifyUser: Boolean = false) {
         if (engine?.isConnected != true) {
             Log.d(TAG, "跳过主动读取剪贴板：引擎未连接，不创建焦点窗口")
             return
@@ -196,46 +303,102 @@ class ClipCascadeBackgroundService : Service(), MessageCallback {
             if (destroyed || generation != clipboardReadGeneration.get() || clipboardReadTask != null ||
                 engine?.isConnected != true) return@post
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                readClipboardAndSyncToServer()
+                val sent = readClipboardAndSyncToServer(force = force)
+                if (notifyUser) {
+                    Toast.makeText(
+                        this,
+                        if (sent) "已发送当前剪贴板" else "剪贴板为空或非文本",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
                 return@post
             }
             try {
-                showInvisibleOverlay()
-                // 等待悬浮窗获得窗口焦点，最多约 2.4s（16 × 150ms）
-                var attempts = 0
+                var completed = false
+                fun finishOverlayRead(sent: Boolean) {
+                    if (completed) return
+                    completed = true
+                    clipboardReadTask?.let(mainHandler::removeCallbacks)
+                    clipboardReadTask = null
+                    removeInvisibleOverlay()
+                    if (notifyUser) {
+                        Toast.makeText(
+                            this@ClipCascadeBackgroundService,
+                            if (sent) "已发送当前剪贴板" else "未读到剪贴板文本（请点开应用同步）",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+
+                showInvisibleOverlay(onFocusGranted = {
+                    mainHandler.post {
+                        if (completed || destroyed || generation != clipboardReadGeneration.get() ||
+                            engine?.isConnected != true) {
+                            return@post
+                        }
+                        Log.d(TAG, "⚡ 悬浮窗焦点回调触发，立即读取剪贴板")
+                        val sent = readClipboardAndSyncToServer(force = force)
+                        finishOverlayRead(sent)
+                    }
+                })
+
+                // 短间隔试读表（累计约 800ms，远快于旧版 2450ms 盲等）：
+                // 部分 ROM 在 UID 已获权时 primaryClip 早已可读，但 View.hasWindowFocus 仍为 false。
+                val probeDelaysMs = longArrayOf(40L, 80L, 120L, 160L, 200L, 200L)
+                var attempt = 0
                 val tryRead = object : Runnable {
                     override fun run() {
+                        if (completed) return
                         if (destroyed || generation != clipboardReadGeneration.get() || engine?.isConnected != true) {
+                            completed = true
                             cancelClipboardRead("connection lost before read")
                             return
                         }
                         val view = overlayLayout
                         val hasFocus = view?.hasWindowFocus() == true
-                        if (!hasFocus && attempts < 16) {
-                            attempts++
-                            mainHandler.postDelayed(this, 150L)
+                        val lastAttempt = attempt >= probeDelaysMs.lastIndex
+                        if (hasFocus || lastAttempt) {
+                            if (!hasFocus) {
+                                Log.d(TAG, "悬浮窗超时兜底读取（第 ${attempt + 1} 次）")
+                            } else {
+                                Log.d(TAG, "👻 悬浮窗已获得焦点（第 ${attempt + 1} 次）")
+                            }
+                            val sent = readClipboardAndSyncToServer(force = force)
+                            finishOverlayRead(sent)
                             return
                         }
-                        if (!hasFocus) {
-                            Log.w(TAG, "⚠️ 悬浮窗 $attempts 次轮询后仍未获得窗口焦点，仍尝试读取（可能失败）")
-                        } else {
-                            Log.d(TAG, "👻 悬浮窗已获得焦点（第 $attempts 次轮询）")
+                        // 提前试读：若系统已放行剪贴板读取则立刻发出，无需等满超时
+                        if (attempt >= 1 && hasReadableClipboardText()) {
+                            Log.d(TAG, "⚡ 提前读取到剪贴板文本（第 ${attempt + 1} 次），立即发送")
+                            val sent = readClipboardAndSyncToServer(force = force)
+                            finishOverlayRead(sent)
+                            return
                         }
-                        clipboardReadTask = null
-                        try {
-                            readClipboardAndSyncToServer()
-                        } finally {
-                            removeInvisibleOverlay()
-                        }
+                        attempt++
+                        mainHandler.postDelayed(this, probeDelaysMs[attempt])
                     }
                 }
                 clipboardReadTask = tryRead
-                mainHandler.postDelayed(tryRead, 50L)
+                mainHandler.postDelayed(tryRead, probeDelaysMs[0])
             } catch (e: Exception) {
                 Log.e(TAG, "悬浮窗或剪贴板操作失败: ${e.message}", e)
                 cancelClipboardRead("read failed")
+                if (notifyUser) {
+                    Toast.makeText(this, "后台读取剪贴板失败，请打开应用后重试", Toast.LENGTH_SHORT).show()
+                }
             }
         }
+    }
+
+    private fun hasReadableClipboardText(): Boolean {
+        val clip = try {
+            clipboardManager.primaryClip
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        if (clip.itemCount == 0) return false
+        val item = clip.getItemAt(0)
+        return !item.text.isNullOrEmpty() || !item.coerceToText(this).isNullOrEmpty()
     }
 
     private fun cancelClipboardRead(reason: String, invalidateRequests: Boolean = true) {
@@ -270,24 +433,30 @@ class ClipCascadeBackgroundService : Service(), MessageCallback {
     }
 
     private fun handleIncomingText(payload: String) {
-        try {
-            // 如果恰好和我们最近写入的一样（时间窗内），证明是自己环路过来的，丢弃；
-            // 超过时间窗后允许写入——否则同一内容永远无法再次从其他设备同步过来
-            if (payload == lastWrittenText && System.currentTimeMillis() - lastWrittenAt < LOOPBACK_GUARD_MS) {
-                Log.d(TAG, "丢弃 ${LOOPBACK_GUARD_MS / 1000}s 内的自回环文本。")
-                return
-            }
+        // 如果恰好和我们最近写入的一样（时间窗内），证明是自己环路过来的，丢弃；
+        // 超过时间窗后允许写入——否则同一内容永远无法再次从其他设备同步过来
+        if (payload == lastWrittenText && System.currentTimeMillis() - lastWrittenAt < LOOPBACK_GUARD_MS) {
+            Log.d(TAG, "丢弃 ${LOOPBACK_GUARD_MS / 1000}s 内的自回环文本。")
+            return
+        }
 
+        // 先落盘历史记录并登记回环守卫：即便国产 ROM 在后台限制 setPrimaryClip，
+        // 用户仍可在同步历史中直接看到并一键回填，不再静默丢失。
+        markLocalClipboardWrite(payload)
+        lastSyncedText = payload
+        ClipboardHistoryStore.append(this, payload, "received")
+        notifyHistoryChanged()
+
+        val preview = payload.trim().replace("\n", " ").take(40)
+        try {
             // 后台写入不要求窗口焦点，不能为接收文本打断用户输入。
-            // 写入前记录，防止 OnPrimaryClipChangedListener 再次触发发送。
-            markLocalClipboardWrite(payload)
             val clip = ClipData.newPlainText("ClipCascade", payload)
             clipboardManager.setPrimaryClip(clip)
-            ClipboardHistoryStore.append(this, payload, "received")
-            notifyHistoryChanged()
+            updateNotificationContent("已收到：$preview")
             Log.i(TAG, "✅ 成功写入 Android 系统剪贴板")
         } catch (e: Exception) {
-            Log.e(TAG, "写入剪贴板失败: ${e.message}", e)
+            updateNotificationContent("已收到（点开复制）：$preview")
+            Log.e(TAG, "写入系统剪贴板失败（已保留到同步历史）: ${e.message}", e)
         }
     }
 
@@ -464,9 +633,14 @@ class ClipCascadeBackgroundService : Service(), MessageCallback {
                 cancelClipboardRead("engine status: $status", invalidateRequests = false)
             }
             when (status) {
-                "connected" -> updateStatus("connected", "已连接到服务器，实时同步中")
+                "connected" -> {
+                    updateStatus("connected", "已连接到服务器，实时同步中")
+                    refreshDeviceCounts()
+                }
                 "disconnected" -> updateStatus("disconnected", "连接已断开，等待自动重连")
                 "reconnecting" -> updateStatus("reconnecting", "正在重连服务器...")
+                "e2ee_mismatch" -> updateStatus("error", "收到加密消息但本机未开启 E2EE，请勾选 E2EE 后重连")
+                "e2ee_error" -> updateStatus("error", "收到剪贴板但解密失败，请核对各设备密码与 E2EE 设置")
                 "error" -> updateStatus("error", "连接错误")
                 else -> updateStatus(status, "状态: $status")
             }
@@ -481,7 +655,10 @@ class ClipCascadeBackgroundService : Service(), MessageCallback {
         readClipboardAndSyncToServer()
     }
 
-    private fun readClipboardAndSyncToServer() {
+    private fun readClipboardAndSyncToServer(
+        force: Boolean = false,
+        onlyIfChangedSinceLastSync: Boolean = false
+    ): Boolean {
         val clip = try {
             clipboardManager.primaryClip
         } catch (e: Exception) {
@@ -491,23 +668,39 @@ class ClipCascadeBackgroundService : Service(), MessageCallback {
         if (clip == null || clip.itemCount == 0) {
             // Android 10+ 在无窗口焦点时 primaryClip 静默返回 null —— 打日志便于定位
             Log.w(TAG, "⚠️ primaryClip 不可读（可能未获得窗口焦点或剪贴板为空），本次跳过")
-            return
+            return false
         }
-        val textToSync = clip.getItemAt(0).text?.toString()
+        val item = clip.getItemAt(0)
+        val textToSync = item.text?.toString()
+            ?: item.coerceToText(this)?.toString()
         if (textToSync.isNullOrEmpty()) {
             Log.d(TAG, "剪贴板为空或非文本")
-            return
+            return false
         }
-        if (textToSync == lastWrittenText && System.currentTimeMillis() - lastWrittenAt < LOOPBACK_GUARD_MS) {
-            Log.d(TAG, "这是刚才本地写入/收到的文本（${LOOPBACK_GUARD_MS / 1000}s 内），防回环阻断上传。")
-            return
+        val now = System.currentTimeMillis()
+        if (!force) {
+            if (textToSync == suppressedHistoryCopyText && now - suppressedHistoryCopyAt < LOOPBACK_GUARD_MS) {
+                lastSyncedText = textToSync
+                Log.d(TAG, "这是刚才点击同步历史回填的文本，防回环阻断上传。")
+                return false
+            }
+            if (textToSync == lastWrittenText && now - lastWrittenAt < LOOPBACK_GUARD_MS) {
+                Log.d(TAG, "这是刚才本地写入/收到的文本（${LOOPBACK_GUARD_MS / 1000}s 内），防回环阻断上传。")
+                return false
+            }
+            if (onlyIfChangedSinceLastSync && textToSync == lastSyncedText) {
+                Log.d(TAG, "前台剪贴板与最近已同步内容一致，无需重复发送。")
+                return false
+            }
         }
 
         Log.i(TAG, "📤 剪贴板文本等待发送 (${textToSync.length} chars)")
         // 引擎尚未创建时保留最新内容，不能把可空调用误当作发送成功。
         pendingClipboardText = textToSync
         markLocalClipboardWrite(textToSync)
+        lastSyncedText = textToSync
         flushPendingClipboard()
+        return true
     }
 
     private fun flushPendingClipboard() {
@@ -579,6 +772,7 @@ class ClipCascadeBackgroundService : Service(), MessageCallback {
                 currentEngine.sendClipboard(payload, payloadType)
                 if (payloadType == "text") {
                     markLocalClipboardWrite(payload)
+                    lastSyncedText = payload
                     ClipboardHistoryStore.append(this, payload, "sent")
                     notifyHistoryChanged()
                 } else if (payloadType == "image") {
@@ -682,13 +876,22 @@ class ClipCascadeBackgroundService : Service(), MessageCallback {
     // ==================
     // 悬浮窗控制部分
     // ==================
-    private fun showInvisibleOverlay() {
+    private fun showInvisibleOverlay(onFocusGranted: (() -> Unit)? = null) {
         if (overlayLayout != null) {
             return // 已经有了
         }
 
-        overlayLayout = LinearLayout(this).apply {
+        overlayLayout = object : LinearLayout(this) {
+            override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+                super.onWindowFocusChanged(hasWindowFocus)
+                if (hasWindowFocus) {
+                    onFocusGranted?.invoke()
+                }
+            }
+        }.apply {
             alpha = 0f // 完全透明
+            isFocusable = true
+            isFocusableInTouchMode = true
             val color = ContextCompat.getColor(this@ClipCascadeBackgroundService, android.R.color.transparent)
             setBackgroundColor(color)
             orientation = LinearLayout.VERTICAL
@@ -737,23 +940,7 @@ class ClipCascadeBackgroundService : Service(), MessageCallback {
             notificationManager.createNotificationChannel(channel)
         }
 
-        // 点击通知栏打开主 Activity (可选，这里先留空或指向 MainActivity)
-        val pendingIntent = PendingIntent.getActivity(
-            this, 0, 
-            Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            },
-            PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val notification = Notification.Builder(this, channelId)
-            .setContentTitle(getString(R.string.notification_title))
-            .setContentText("服务正在后台时刻准备着...")
-            // 前台通知必须有小图标，否则在部分系统上会直接启动失败。
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentIntent(pendingIntent)
-            .setOngoing(true) // 划不掉
-            .build()
+        val notification = buildServiceNotification("服务正在后台时刻准备着...")
             
         // 适配 Android 14 要求的类型
         try {
@@ -768,14 +955,47 @@ class ClipCascadeBackgroundService : Service(), MessageCallback {
         }
     }
 
-    private fun updateNotificationContent(text: String) {
-        val notification = Notification.Builder(this, channelId)
+    private fun buildServiceNotification(text: String): Notification {
+        val openAppIntent = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val syncIntent = Intent(this, ClipCascadeBackgroundService::class.java).apply {
+            action = ACTION_MANUAL_SYNC_CLIPBOARD
+        }
+        val syncPendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            PendingIntent.getForegroundService(
+                this, 1, syncIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+        } else {
+            PendingIntent.getService(
+                this, 1, syncIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+        }
+        val builder = Notification.Builder(this, channelId)
             .setContentTitle(getString(R.string.notification_title))
             .setContentText(text)
+            // 前台通知必须有小图标，否则在部分系统上会直接启动失败。
             .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentIntent(openAppIntent)
             .setOngoing(true)
-            .build()
-        notificationManager.notify(notificationId, notification)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            builder.addAction(
+                Notification.Action.Builder(
+                    null,
+                    "发送剪贴板",
+                    syncPendingIntent
+                ).build()
+            )
+        }
+        return builder.build()
+    }
+
+    private fun updateNotificationContent(text: String) {
+        notificationManager.notify(notificationId, buildServiceNotification(text))
     }
 
     private fun refreshDeviceCounts() {
@@ -862,6 +1082,13 @@ class ClipCascadeBackgroundService : Service(), MessageCallback {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             cm.unregisterNetworkCallback(networkCallback)
         } catch (_: Exception) {
+        }
+        if (screenReceiverRegistered) {
+            try {
+                unregisterReceiver(screenWakeReceiver)
+            } catch (_: Exception) {
+            }
+            screenReceiverRegistered = false
         }
         mainHandler.removeCallbacks(engineRetryRunnable)
         releaseSendWakeLock()

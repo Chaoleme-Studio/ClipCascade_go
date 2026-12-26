@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	pkgcrypto "github.com/clipcascade/pkg/crypto"
@@ -11,6 +13,7 @@ type recordingCallback struct {
 	payload     string
 	payloadType string
 	fileName    string
+	lastStatus  string
 }
 
 func (c *recordingCallback) OnMessage(payload string, payloadType string, fileName string) {
@@ -38,7 +41,9 @@ func TestHandleIncomingDataPreservesEagerFileName(t *testing.T) {
 	}
 }
 
-func (c *recordingCallback) OnStatusChange(string) {}
+func (c *recordingCallback) OnStatusChange(status string) {
+	c.lastStatus = status
+}
 
 func TestHandleIncomingDataAcceptsPlainServerControlMessageWithE2EEEnabled(t *testing.T) {
 	callback := &recordingCallback{}
@@ -76,5 +81,55 @@ func TestHandleIncomingDataStillDecryptsEncryptedClipboardMessage(t *testing.T) 
 
 	if callback.payloadType != "text" || callback.payload != "secret" {
 		t.Fatalf("unexpected callback: type=%q payload=%q", callback.payloadType, callback.payload)
+	}
+}
+
+func TestHandleIncomingDataReportsE2EEMismatchWhenLocalDisabled(t *testing.T) {
+	key := []byte("01234567890123456789012345678901")
+	callback := &recordingCallback{}
+	engine := &Engine{e2ee: false, callback: callback}
+	data, _ := (&protocol.ClipboardData{Type: "text", Payload: "hello"}).Encode()
+	encrypted, _ := pkgcrypto.Encrypt(key, data)
+	body, _ := pkgcrypto.EncodeToJSONString(encrypted)
+
+	engine.handleIncomingData(body)
+
+	if callback.payload != "" {
+		t.Fatalf("expected encrypted payload to be rejected, got %q", callback.payload)
+	}
+	if callback.lastStatus != "e2ee_mismatch" {
+		t.Fatalf("expected e2ee_mismatch status, got %q", callback.lastStatus)
+	}
+}
+
+func TestHandleIncomingDataReportsE2EEErrorOnWrongKey(t *testing.T) {
+	senderKey := []byte("01234567890123456789012345678901")
+	receiverKey := []byte("abcdefghijklmnopqrstuvwxyz123456")
+	callback := &recordingCallback{}
+	engine := &Engine{e2ee: true, encKey: receiverKey, callback: callback}
+	data, _ := (&protocol.ClipboardData{Type: "text", Payload: "hello"}).Encode()
+	encrypted, _ := pkgcrypto.Encrypt(senderKey, data)
+	body, _ := pkgcrypto.EncodeToJSONString(encrypted)
+
+	engine.handleIncomingData(body)
+
+	if callback.payload != "" {
+		t.Fatalf("expected undecryptable payload to be dropped, got %q", callback.payload)
+	}
+	if callback.lastStatus != "e2ee_error" {
+		t.Fatalf("expected e2ee_error status, got %q", callback.lastStatus)
+	}
+}
+
+func TestDeriveKeyRejectsNonOKHTTPResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
+	}))
+	defer server.Close()
+
+	e := NewEngine(server.URL, "alice", "secret", true)
+	if err := e.deriveKey(); err == nil {
+		t.Fatal("expected deriveKey to fail on HTTP 401")
 	}
 }

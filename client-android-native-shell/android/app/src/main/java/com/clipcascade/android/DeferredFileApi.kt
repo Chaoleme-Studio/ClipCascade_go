@@ -283,9 +283,8 @@ private fun downloadHttpFile(
         if (conn.responseCode != HttpURLConnection.HTTP_OK) {
             throw IllegalStateException("download failed: ${conn.responseCode}")
         }
-        val resolvedMimeType = conn.contentType?.substringBefore(';')?.trim().orEmpty().ifBlank {
-            mimeType.ifBlank { "application/octet-stream" }
-        }
+        val headerMimeType = conn.contentType?.substringBefore(';')?.trim().orEmpty()
+        val resolvedMimeType = resolveOpenMimeType(fileName, headerMimeType.ifBlank { mimeType })
         val total = conn.contentLengthLong.takeIf { it > 0L } ?: sizeHint.takeIf { it > 0L } ?: -1L
         return PublicDownloadStore.save(context, fileName, resolvedMimeType) { output ->
             conn.inputStream.buffered(256 * 1024).use { input ->

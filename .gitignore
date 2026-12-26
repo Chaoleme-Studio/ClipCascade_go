@@ -7,6 +7,10 @@ TEMP/
 
 # Local databases / runtime artifacts
 database/
+uploads/
+*.db
+*.db-wal
+*.db-shm
 
 # Gradle / Android intermediate outputs
 .gradle-user-home/

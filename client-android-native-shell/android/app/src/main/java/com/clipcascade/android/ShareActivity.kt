@@ -53,7 +53,11 @@ class ShareActivity : Activity() {
         val decision = AndroidSharePolicy.classify(intent.type, sharedSize, sharedUri != null)
         val sharedText = when (intent.action) {
             Intent.ACTION_SEND -> {
-                if (decision == ShareDecision.DirectText) intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() else null
+                if (decision == ShareDecision.DirectText || sharedUri == null) {
+                    intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+                } else {
+                    null
+                }
             }
             Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
             else -> null
@@ -73,10 +77,18 @@ class ShareActivity : Activity() {
 
         when (decision) {
             ShareDecision.DirectImage -> {
-                val imageFile = sharedUri?.let { saveSharedImageForSend(it) }
-                if (imageFile != null) {
-                    startCoreService(sharedImagePath = imageFile.absolutePath)
-                    Toast.makeText(this, "已接收分享图片，正在同步", Toast.LENGTH_SHORT).show()
+                if (sharedUri != null) {
+                    when (val imageOutcome = saveSharedImageForSend(sharedUri)) {
+                        is SharedImageOutcome.Saved -> {
+                            startCoreService(sharedImagePath = imageOutcome.file.absolutePath)
+                            Toast.makeText(this, "已接收分享图片，正在同步", Toast.LENGTH_SHORT).show()
+                        }
+                        SharedImageOutcome.TooLargeForInline -> {
+                            // 超过 25 MiB 的图片不拒绝，直接转大文件按需传输
+                            prepareDeferredFile(sharedUri, intent.type, sharedSize ?: -1L)
+                        }
+                        SharedImageOutcome.Failed -> Unit
+                    }
                 }
                 finish()
             }
@@ -89,15 +101,19 @@ class ShareActivity : Activity() {
                 }
             }
             ShareDecision.DeferredFile -> {
-                if (sharedUri != null && sharedSize != null) {
-                    prepareDeferredFile(sharedUri, intent.type, sharedSize)
+                if (sharedUri != null) {
+                    prepareDeferredFile(sharedUri, intent.type, sharedSize ?: -1L)
                 } else {
                     Toast.makeText(this, "无法读取大文件信息", Toast.LENGTH_LONG).show()
                 }
                 finish()
             }
             ShareDecision.TooLarge -> {
-                Toast.makeText(this, "图片超过 25 MiB，Android 端不自动发送", Toast.LENGTH_LONG).show()
+                if (sharedUri != null) {
+                    prepareDeferredFile(sharedUri, intent.type, sharedSize ?: -1L)
+                } else {
+                    Toast.makeText(this, "文件过大且无法读取文件流", Toast.LENGTH_LONG).show()
+                }
                 finish()
             }
             ShareDecision.UnsupportedFile -> {
@@ -196,7 +212,7 @@ class ShareActivity : Activity() {
             return
         }
         if (sizeHint != null && sizeHint > AndroidSharePolicy.MAX_AUTO_RELAY_BYTES) {
-            Toast.makeText(this, "文件超过 25 MiB，Android 端不自动发送", Toast.LENGTH_LONG).show()
+            prepareDeferredFile(uri, mimeType, sizeHint)
             finish()
             return
         }
@@ -234,9 +250,9 @@ class ShareActivity : Activity() {
                     finish()
                 }
             } catch (e: ShareFileTooLargeException) {
-                Log.i(tag, "分享文件超过 Android 端自动发送上限")
+                Log.i(tag, "分享文件超过 25 MiB，自动转为大文件按需传输")
                 runOnUiThread {
-                    Toast.makeText(this, "文件超过 25 MiB，Android 端不自动发送", Toast.LENGTH_LONG).show()
+                    prepareDeferredFile(uri, uploadMimeType, -1L)
                     finish()
                 }
             } catch (e: Exception) {
@@ -339,7 +355,7 @@ class ShareActivity : Activity() {
         return value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\r", "_").replace("\n", "_")
     }
 
-    private fun saveSharedImageForSend(uri: Uri): File? {
+    private fun saveSharedImageForSend(uri: Uri): SharedImageOutcome {
         return try {
             contentResolver.openInputStream(uri)?.use { input ->
                 val out = ByteArrayOutputStream()
@@ -352,18 +368,18 @@ class ShareActivity : Activity() {
                     }
                     total += read.toLong()
                     if (total > AndroidSharePolicy.MAX_AUTO_RELAY_BYTES) {
-                        Toast.makeText(this, "图片超过 25 MiB，Android 端不自动发送", Toast.LENGTH_LONG).show()
-                        return null
+                        return SharedImageOutcome.TooLargeForInline
                     }
                     out.write(buffer, 0, read)
                 }
                 val bytes = out.toByteArray()
-                saveHistoryImage(bytes, "sent")
-            }
+                val saved = saveHistoryImage(bytes, "sent")
+                if (saved != null) SharedImageOutcome.Saved(saved) else SharedImageOutcome.Failed
+            } ?: SharedImageOutcome.Failed
         } catch (e: Exception) {
             Log.e(tag, "读取分享图片失败", e)
             Toast.makeText(this, "读取分享图片失败", Toast.LENGTH_SHORT).show()
-            null
+            SharedImageOutcome.Failed
         }
     }
 
@@ -429,4 +445,10 @@ class ShareActivity : Activity() {
     private data class StagedSharedFile(val file: File, val size: Long)
 
     private class ShareFileTooLargeException : Exception()
+
+    private sealed class SharedImageOutcome {
+        data class Saved(val file: File) : SharedImageOutcome()
+        object TooLargeForInline : SharedImageOutcome()
+        object Failed : SharedImageOutcome()
+    }
 }
