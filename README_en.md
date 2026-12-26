@@ -1,46 +1,126 @@
-# ClipCascade Go
+<div align="center">
+
+<img src="_docs/screenshots/app-icon.png" alt="ClipCascade Go" width="84" />
 
 # ClipCascade Go
 
-[![English](https://img.shields.io/badge/Language-English-blue?style=for-the-badge)](README_en.md)
-[![简体中文](https://img.shields.io/badge/Language-简体中文-red?style=for-the-badge)](README.md)
+**Self-hosted, Cross-Platform, End-to-End Encrypted Clipboard & File Sync**
 
-A cross-platform clipboard synchronization tool designed for multi-device collaboration.
-The goal is not to "rebuild another chat tool," but to make cross-device copy-pasting as seamless as a local experience.
+<sub>macOS · Windows · Linux · Android · Web — Copy once, paste anywhere like a native clipboard</sub>
 
-## Project Introduction
+<p>
+  <a href="https://github.com/Chaoleme-Studio/ClipCascade_go/releases"><img src="https://img.shields.io/badge/Release-v2.10-2563EB?style=flat-square&logo=github" alt="Release v2.10" /></a>
+  <img src="https://img.shields.io/badge/Go-1.23+-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.23+" />
+  <img src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android%20%7C%20Web-0F172A?style=flat-square" alt="Platforms" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-059669?style=flat-square" alt="Apache-2.0" /></a>
+  <a href="README.md"><img src="https://img.shields.io/badge/语言-简体中文-DC2626?style=flat-square" alt="简体中文" /></a>
+</p>
 
-In daily development and office scenarios, Mac, Windows, Linux, and Android are often used interchangeably.
-Transferring text, screenshots, and files between different devices often encounters these issues:
+<p>
+  <a href="#v210-key-fixes--highlights">v2.10 Highlights</a> ·
+  <a href="#interface-preview">Interface Preview</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#current-technical-implementation">Technical Docs</a> ·
+  <a href="_docs/changelogs/CHANGELOG-2.10.md">Changelog</a>
+</p>
 
-- Need to manually open intermediate tools, interrupting the workflow.
-- Large differences in clipboard behavior across platforms, leading to inconsistent experiences.
-- File transfer is either too heavy or too slow, and difficult to manage uniformly.
+<br />
 
-ClipCascade is positioned as a clipboard-centric, self-deployable, extensible, and cross-platform synchronization system.
+<img src="_docs/screenshots/hero-preview.png" alt="ClipCascade Go Overview" width="92%" />
+
+</div>
+
+<br />
+
+> **Mission**: Not "another chat app," but a self-hosted, clipboard-first sync system that bridges macOS, Windows, Linux, and Android so text, screenshots, and files move seamlessly across your own infrastructure.
+
+## v2.10 Key Fixes & Highlights
+
+> A comprehensive reliability and latency overhaul focusing on Android background sync, copy detection in third-party apps, APK installation, UI polish, and server WebSocket stability (full notes in [CHANGELOG-2.10.md](_docs/changelogs/CHANGELOG-2.10.md)):
+
+- **Third-Party App Copy Detection (Kuaishou, etc.)**: Expanded Android accessibility copy-button matching and Chinese toast patterns, plus bounded shallow-tree node inspection for share sheets—while excluding self-app windows, password/text inputs, and IMEs so the keyboard never flickers.
+- **Much Lower Android Copy Latency (2.45s → ≤ ~800ms)**: Added `onWindowFocusChanged` millisecond callback and short-interval early probing to the background overlay reader, reduced Toast/click delays to `60ms / 150ms`, and tightened dead-connection write timeouts to `2s`.
+- **Fixed Background Ghost Disconnects & Reconnect Storms**: Tuned mobile Go engine heartbeat/read timeouts to `20s / 90s`, stopped initial network-callback registration from killing healthy sockets, and added screen-on auto-reconnect, `onResume()` keepalive, and automatic foreground sync catch-up.
+- **No More Silent Drops or Stale Accessibility States**: Surface E2EE mismatch/decryption errors directly in the UI; detect stale Accessibility toggles after APK reinstalls with a one-tap repair prompt; preserve full text in history and prevent loopback resends on tap-to-copy.
+- **Relaxed File Limits & Direct APK Install**: Accept parameterized MIME text shares and automatically defer `> 25 MiB` or unknown-size media/files; added `REQUEST_INSTALL_PACKAGES` and full `application/vnd.android.package-archive` MIME handling so tapping a synced `.apk` launches the system package installer directly.
+- **Android UI & Tab Refresh Polish**: Removed `MaterialButton` default `stateListAnimator` dark corner artifacts, unified button styling, fixed stale list state when switching back to the Clipboard tab, and added one-tap "Send Clipboard" & "Send File / Image" actions on home and persistent notification.
+- **Server Zombie-Socket Cleanup & Desktop Metadata**: Added 10s write deadlines, 180s read deadlines with Ping/Pong renewal, write locks, and auto-disconnect on write errors in `WSHub` / `P2PSignaling`; populated missing `MessageUUID / DeviceID / TimestampMs` on desktop `TypeFileOffer` messages and stabilized CI WebSocket tests.
 
 ## Core Capabilities
 
-- **Text Sync**: Real-time synchronization to online devices after copying.
-- **Image Sync**: Cross-platform transfer of image clipboard content.
-- **File Sync**: Supports a tiered strategy of direct transfer for small files and placeholder notifications for large files.
-- **Transfer Channels**: Supports STOMP (server-relayed) + P2P (peer-to-peer) dual channels.
-- **Security**: Supports E2EE (End-to-End Encryption) toggle.
-- **Server Automation**: Supports rule-triggered audit/tasks and WASI plugin placeholders.
-- **Auto-Discovery**: Automatic discovery of service addresses via mDNS in local networks.
-- **Multi-User Management**: Administrators can add users directly from the Web page.
-- **Android Native Persistence**: Foreground services + accessibility triggers + permission guidance.
-- **Clipboard History**: Mobile version supports viewing and re-filling historical records.
-
-## Supported Platforms
-
-| Module | Platform |
+| Capability | Details |
 | --- | --- |
-| Server | Linux / macOS / Windows |
-| Desktop (Tray Version) | Linux / macOS / Windows |
-| Desktop UI (Fyne) | Linux / macOS / Windows |
-| Android Native Persistence | Android |
-| Web Clipboard | Linux / macOS / Windows (Single Binary) |
+| **Real-Time Text & Screenshot Sync** | Instant sync on copy using native OS clipboard APIs, supporting in-memory screenshots and decoded-pixel loop deduplication |
+| **3-Tier File Strategy** | `≤ 8 MiB` eager direct transfer, `8–25 MiB` automatic HTTP relay, and `> 25 MiB` deferred Web download |
+| **STOMP + WebRTC P2P Dual Channel** | Server-relayed STOMP WebSocket fallback paired with parallel WebRTC DataChannel acceleration and mDNS auto-discovery |
+| **End-to-End Encryption & Multi-User** | Optional E2EE so the relay server only handles ciphertext frames; built-in admin console for managing accounts |
+| **Android Native Persistence** | Foreground service + Accessibility listener + fast overlay reader + persistent notification quick-send for Android 10+ |
+| **Automation & WASI Plugin Framework** | Sandboxed cross-platform `.wasm` plugin catalog, automation rules, and audit logs without blocking core sync |
+| **Standalone LAN Web Clipboard** | Single-binary `server-web-clip` for zero-login LAN text, pasted screenshots, and drag-and-drop file sharing |
+
+## Interface Preview
+
+### Native macOS Menu Bar Panel
+
+Native AppKit vibrancy popover featuring instant search, type filters (Text / Image / File), `⌘1–9` quick copy, rich code/URL/image/file previews, and live E2EE connection status.
+
+<div align="center">
+  <img src="_docs/screenshots/macos-panel.png" alt="Native macOS Clipboard History Panel" width="82%" />
+</div>
+
+### Web Console & Automation Plugin Center
+
+Redesigned Server Admin Console and WASI Plugin Center with light/dark theme support, deferred large-file downloads, user management, and plugin auditing.
+
+| Server Overview & Deferred Files (`/`) | Automation Plugins & Audit (`/plugins`) |
+| :---: | :---: |
+| <img src="_docs/screenshots/web-console.png" alt="ClipCascade Web Console" /> | <img src="_docs/screenshots/web-plugins.png" alt="ClipCascade Automation Plugins & Audit" /> |
+
+### Standalone LAN Web Clipboard (`server-web-clip`)
+
+Zero-account single binary for instant text, screenshot paste, and file drops from any browser on your local network.
+
+<div align="center">
+  <img src="_docs/screenshots/web-clip.png" alt="ClipCascade LAN Web Clipboard" width="88%" />
+</div>
+
+## Architecture
+
+<div align="center">
+  <img src="_docs/screenshots/architecture-overview.png" alt="ClipCascade Go System Architecture" width="92%" />
+</div>
+
+### Supported Platforms
+
+| Module | Platforms | Notes |
+| --- | --- | --- |
+| **Server** | Linux / macOS / Windows | Go + Fiber single binary with SQLite, Web Console, mDNS, and WASI plugin runtime |
+| **Desktop (Tray)** | macOS / Windows / Linux | CLI binary with native system tray & clipboard history panel (recommended) |
+| **Desktop UI (Fyne)** | macOS / Windows / Linux | Standalone graphical desktop app with LAN auto-discovery (optional build) |
+| **Android Native** | Android 8.0+ (Android 10+ tuned) | Go sync engine + Kotlin foreground keepalive, accessibility & fast overlay reader |
+| **Web Clipboard** | Linux / macOS / Windows | Standalone `server-web-clip` binary for zero-login LAN sharing |
+
+## Quick Start
+
+Download prebuilt binaries from [Releases](https://github.com/Chaoleme-Studio/ClipCascade_go/releases) or build from source with `./build-scripts/build.sh all`:
+
+```bash
+# 1. Start the server (default port 5008, default admin: admin / admin123)
+./build/clipcascade-server-darwin-arm64
+
+# 2. Start the desktop tray client and save config (supports LAN auto-discovery)
+./build/clipcascade-desktop-darwin-arm64 \
+  --server http://127.0.0.1:5008 \
+  --username admin --password admin123 --save
+
+# 3. (Optional) Start the standalone LAN Web Clipboard (default port 5009)
+./build/clipcascade-web-darwin-arm64
+```
+
+> On Android, install `ClipCascade-Android-v2.10.apk`, log in to your server, and follow the home screen checklist (Accessibility, Overlay, Battery Optimization) to enable reliable background sync.
+
+---
 
 ## Current Technical Implementation
 
@@ -109,40 +189,6 @@ This section only describes the technical solutions already implemented in the c
 - Android received images can be previewed in the app and saved to the public `Download` directory. Temporary caching is event-driven and does not acquire an extra wake lock.
 - For screenshot-like content, the current strategy is still to sync as images directly, rather than requiring users to "paste and then copy."
 - If a platform's screenshot tool places content in a non-standard private format, further platform adaptation may be needed (this is a clipboard reading layer issue, not a new protocol-level type).
-
-## Quick Start
-> Example: Server startup on macOS
-![alt text](_docs/screenshots/MacServer.jpg)
-
-> Example: Desktop client startup on macOS
-![alt text](_docs/screenshots/MacDesktop.jpg)
-
-> Windows Desktop Client
-![alt text](_docs/screenshots/WinDesktop.png)
-
-| Android Client Startup | Desktop UI |
-| :---: | :---: |
-| <img src="_docs/screenshots/AndroidDesktop.jpg" height="450"> | <img src="_docs/screenshots/DesktopUI.png" height="450"> |
-
-Looking for a version with a UI?
-Yes, brother, we've got you covered. The PC version also includes a UI component with built-in network auto-discovery.
-
-To manually specify account and password:
-```bash
-./build/clipcascade-desktop-ui-darwin-arm64 --server http://127.0.0.1:5008 --username admin --password admin123 --save
-```
-
-## Problems it Solves
-
-### 1) Connectivity Issues
-Sync directly to another computer without switching software.
-Bridge clipboard gaps across different platforms.
-No need for strange input methods or login sync.
-Privacy-conscious: no internet connection required, local data stays local.
-
-### 2) Android
-Many apps struggle to stay in the background on Android 10+ due to battery optimization.
-Most regular packaged apps lack this ability and require specialized code (which I have already implemented here).
 
 ## Web Clipboard (server-web-clip)
 

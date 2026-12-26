@@ -61,8 +61,10 @@ func TestWSHubBroadcastDeliversToOtherClientAndHandlesPing(t *testing.T) {
 	c2 := dialAndHandshake()
 	defer c2.Close()
 
-	// Verify Ping/Pong keeps connection healthy
+	// Continuously pump reads on c2 so control frames (Pong) and data frames (MESSAGE)
+	// are both processed regardless of arrival order under load.
 	pongCh := make(chan struct{}, 1)
+	msgCh := make(chan []byte, 4)
 	c2.SetPongHandler(func(string) error {
 		select {
 		case pongCh <- struct{}{}:
@@ -70,6 +72,17 @@ func TestWSHubBroadcastDeliversToOtherClientAndHandlesPing(t *testing.T) {
 		}
 		return nil
 	})
+	go func() {
+		for {
+			_ = c2.SetReadDeadline(time.Now().Add(3 * time.Second))
+			_, data, err := c2.ReadMessage()
+			if err != nil {
+				return
+			}
+			msgCh <- data
+		}
+	}()
+
 	if err := c2.WriteControl(fws.PingMessage, []byte("hb"), time.Now().Add(time.Second)); err != nil {
 		t.Fatalf("send ping: %v", err)
 	}
@@ -79,11 +92,13 @@ func TestWSHubBroadcastDeliversToOtherClientAndHandlesPing(t *testing.T) {
 		t.Fatalf("send clip: %v", err)
 	}
 
-	_ = c2.SetReadDeadline(time.Now().Add(2 * time.Second))
-	_, received, err := c2.ReadMessage()
-	if err != nil {
-		t.Fatalf("c2 read: %v", err)
+	var received []byte
+	select {
+	case received = <-msgCh:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for broadcast MESSAGE on c2")
 	}
+
 	frame, err := protocol.ParseFrame(received)
 	if err != nil || frame.Command != "MESSAGE" || frame.Body != kuaishou {
 		t.Fatalf("unexpected delivered frame: err=%v frame=%+v", err, frame)
@@ -91,7 +106,7 @@ func TestWSHubBroadcastDeliversToOtherClientAndHandlesPing(t *testing.T) {
 
 	select {
 	case <-pongCh:
-	case <-time.After(time.Second):
+	case <-time.After(3 * time.Second):
 		t.Fatal("expected pong reply from server ping handler")
 	}
 }

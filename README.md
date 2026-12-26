@@ -1,46 +1,126 @@
-# ClipCascade Go
+<div align="center">
+
+<img src="_docs/screenshots/app-icon.png" alt="ClipCascade Go" width="84" />
 
 # ClipCascade Go
 
-[![English](https://img.shields.io/badge/Language-English-blue?style=for-the-badge)](README_en.md)
-[![简体中文](https://img.shields.io/badge/Language-简体中文-red?style=for-the-badge)](README.md)
+**自托管、跨平台、端到端加密的实时剪贴板与文件同步系统**
 
-一个面向多设备协作的跨平台剪贴板同步工具。
-目标不是"再造一个聊天工具"，而是让跨设备复制粘贴尽量接近本机体验。
+<sub>macOS · Windows · Linux · Android · Web — 复制即同步，让多设备协作接近本机体验</sub>
 
-## 项目介绍
+<p>
+  <a href="https://github.com/Chaoleme-Studio/ClipCascade_go/releases"><img src="https://img.shields.io/badge/Release-v2.10-2563EB?style=flat-square&logo=github" alt="Release v2.10" /></a>
+  <img src="https://img.shields.io/badge/Go-1.23+-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.23+" />
+  <img src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android%20%7C%20Web-0F172A?style=flat-square" alt="Platforms" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-059669?style=flat-square" alt="Apache-2.0" /></a>
+  <a href="README_en.md"><img src="https://img.shields.io/badge/Language-English-475569?style=flat-square" alt="English" /></a>
+</p>
 
-在日常开发和办公场景里，Mac、Windows、Linux、Android 经常混用。
-文本、截图、文件在不同设备之间来回传，会出现这些问题：
+<p>
+  <a href="#v210-重点修复与更新">v2.10 修复亮点</a> ·
+  <a href="#界面预览">界面预览</a> ·
+  <a href="#系统架构">系统架构</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#当前技术实现">技术实现</a> ·
+  <a href="_docs/changelogs/CHANGELOG-2.10.md">更新日志</a>
+</p>
 
-- 需要手动打开中转工具，打断工作流。
-- 不同平台剪贴板行为差异大，体验不一致。
-- 文件传输要么太重，要么太慢，且难统一管理。
+<br />
 
-ClipCascade 的定位是：以剪贴板为中心，做一个可自部署、可扩展、可跨平台的同步系统。
+<img src="_docs/screenshots/hero-preview.png" alt="ClipCascade Go 多端协同预览" width="92%" />
 
-## 核心能力
+</div>
 
-- 文本同步：复制后实时同步到在线设备。
-- 图片同步：跨平台传输图片剪贴板内容。
-- 文件同步：支持小文件直传、中等文件 HTTP 自动中转、大文件 Web 延迟下载的分层策略。
-- 传输通道：支持 STOMP（服务端中转）+ P2P（点对点）双通道。
-- 安全能力：支持 E2EE 开关。
-- 服务端自动化：支持规则触发、审计任务和 WASI 插件占位能力。
-- 自动发现：局域网 mDNS 自动发现服务地址。
-- 多用户管理：支持管理员在 Web 页面直接新增用户。
-- Android 原生保活：前台服务 + 无障碍触发 + 权限引导。
-- 剪贴板历史：移动端支持历史记录查看和回填。
+<br />
 
-## 支持平台
+> **定位**：不是"再造一个聊天工具"，而是以系统剪贴板为核心，解决 macOS、Windows、Linux 与 Android 之间文本、截图、文件反复中转的割裂体验。自部署、零依赖第三方云服务，数据始终掌握在自己手里。
 
-| 模块 | 平台 |
+## v2.10 重点修复与更新
+
+> 针对长期反馈的**手机端不稳定、国内 App 链接不触发、后台假断线、复制延迟高、APK 无法直装**等核心痛点进行了全链路排查与修复（详见 [CHANGELOG-2.10.md](_docs/changelogs/CHANGELOG-2.10.md)）：
+
+- **快手等国内 App 复制识别修复**：扩展 Android 无障碍复制按钮匹配（兼容「复制主页链接 / 复制口令 / 复制快手号 / 复制分享链接 / 拷贝链接」等）与中文提示正则，启用受限浅层窗口节点检查以识别分享面板组件，同时排除输入框与输入法包名避免键盘跳动。
+- **复制延迟大幅收敛（2.45s → ~800ms 内）**：后台悬浮窗新增 `onWindowFocusChanged` 毫秒级焦点回调与短间隔提前试读，Toast/点击触发延迟降至 `60ms / 150ms`，失效连接写超时缩至 `2s`。
+- **彻底解决长期后台假断线与重连风暴**：移动端引擎心跳与读超时调整为 `20s / 90s`，修复网络回调初次注册误杀健康连接，新增亮屏解锁自动唤醒重连、`onResume()` 连接保活与切回前台自动去重补同步。
+- **消除静默丢包与权限错位**：E2EE 密钥不匹配或解密失败直接在界面显式告警；重装 APK 后系统无障碍假开启自动识别并提示「去修复」；历史记录保留完整全文并修复点击回填时的回环重发。
+- **放宽文件限制 & 修复 APK 直接安装**：支持带参数 MIME 文本分享及超 25 MiB 文件自动转入按需延迟传输；补齐 `REQUEST_INSTALL_PACKAGES` 权限与标准 `.apk` MIME 类型，点击已下载 APK 直接唤起系统安装器而不再跳转浏览器。
+- **Android UI 与交互打磨**：修复 `MaterialButton` 默认阴影导致的按钮四角发灰/发黑残影，统一保活与权限按钮样式；修复切回「剪贴板」Tab 列表不刷新的问题；首页与常驻通知栏新增一键「发送剪贴板」及「发文件 / 图片」。
+- **服务端僵尸连接清理 & 桌面端协议补齐**：`WSHub` 与 `P2PSignaling` 补齐 10s 写超时、180s 读超时 + Ping/Pong 续期与写失败自动断开；桌面端大文件 `TypeFileOffer` 补齐 `MessageUUID / DeviceID / TimestampMs` 元数据，并稳定了 CI 并发测试。
+
+## 核心特性
+
+| 能力 | 说明 |
 | --- | --- |
-| Server | Linux / macOS / Windows |
-| Desktop（托盘版） | Linux / macOS / Windows |
-| Desktop UI（Fyne） | Linux / macOS / Windows |
-| Android 原生保活版 | Android |
-| Web 网页剪贴板 | Linux / macOS / Windows（单二进制） |
+| **实时文本与截图同步** | 复制即同步，macOS / Windows / Linux 均走原生剪贴板接口，支持微信等内存截图直传与像素级防回环去重 |
+| **三级文件智能分层** | `≤ 8 MiB` 小文件直传、`8–25 MiB` 自动 HTTP 中转、`> 25 MiB` 登记至 Web 延迟下载，大文件不卡通道 |
+| **STOMP + P2P 双通道** | WebSocket STOMP 服务端中转保底，WebRTC DataChannel 点对点并行加速，支持局域网 mDNS 自动发现 |
+| **端到端加密（E2EE）** | 可选开启端到端加密，服务端仅转发密文帧；内置管理员 Web 控制台一键管理多用户 |
+| **Android 原生常驻保活** | 前台服务 + 无障碍触发 + 悬浮窗极速回读 + 通知栏一键发送，适配 Android 10+ 后台限制 |
+| **自动化与 WASI 插件框架** | 内置隔离的 `.wasm` 跨平台插件目录、规则引擎与审计日志，扩展功能不阻塞主同步链路 |
+| **独立局域网网页剪贴板** | 附带单二进制 `server-web-clip`，免登录即开即传文本、截图与文件，支持明暗主题与可选口令 |
+
+## 界面预览
+
+### macOS 原生菜单栏面板
+
+全新原生 AppKit 悬浮面板：支持实时搜索、类型筛选（文本 / 图片 / 文件）、`⌘1–9` 快捷键回填、代码/链接/图片/文件富预览与 E2EE 状态指示。
+
+<div align="center">
+  <img src="_docs/screenshots/macos-panel.png" alt="macOS 原生菜单栏剪贴板历史面板" width="82%" />
+</div>
+
+### Web 控制台 & 自动化插件中心
+
+全新的服务端管理后台与 WASI 插件管理界面，支持明暗主题切换、延迟文件管理、多用户维护与插件状态审计。
+
+| 服务端概览与大文件中转 (`/`) | 自动化插件与审计 (`/plugins`) |
+| :---: | :---: |
+| <img src="_docs/screenshots/web-console.png" alt="ClipCascade Web 控制台" /> | <img src="_docs/screenshots/web-plugins.png" alt="ClipCascade 自动化插件与审计" /> |
+
+### 独立局域网网页剪贴板 (`server-web-clip`)
+
+无需账号体系，单二进制运行即可在局域网任意浏览器中互传文本、粘贴截图与拖拽分享文件。
+
+<div align="center">
+  <img src="_docs/screenshots/web-clip.png" alt="ClipCascade Web 局域网剪贴板" width="88%" />
+</div>
+
+## 系统架构
+
+<div align="center">
+  <img src="_docs/screenshots/architecture-overview.png" alt="ClipCascade Go 系统架构总览" width="92%" />
+</div>
+
+### 支持平台
+
+| 模块 | 支持平台 | 形态与说明 |
+| --- | --- | --- |
+| **Server** | Linux / macOS / Windows | Go + Fiber 单二进制，内置 SQLite、Web 控制台、mDNS 与 WASI 插件运行时 |
+| **Desktop（托盘版）** | macOS / Windows / Linux | 命令行自带原生系统托盘与历史面板（推荐日常使用） |
+| **Desktop UI（Fyne）** | macOS / Windows / Linux | 独立图形窗口版，内置局域网服务自动发现，可按需构建 |
+| **Android 原生保活版** | Android 8.0+（适配 Android 10+） | Go 同步引擎 + Kotlin 原生前台保活 / 无障碍 / 悬浮窗回读 |
+| **Web 网页剪贴板** | Linux / macOS / Windows | 独立单二进制 `server-web-clip`，免账号局域网极速快传 |
+
+## 快速开始
+
+从 [Releases](https://github.com/Chaoleme-Studio/ClipCascade_go/releases) 下载对应平台产物，或通过 `./build-scripts/build.sh all` 本地构建：
+
+```bash
+# 1. 启动服务端（默认端口 5008，默认管理员账号 admin / admin123）
+./build/clipcascade-server-darwin-arm64
+
+# 2. 启动桌面端并保存配置（支持局域网自动发现，也可手动指定地址）
+./build/clipcascade-desktop-darwin-arm64 \
+  --server http://127.0.0.1:5008 \
+  --username admin --password admin123 --save
+
+# 3. （可选）启动免登录局域网网页剪贴板（默认端口 5009）
+./build/clipcascade-web-darwin-arm64
+```
+
+> Android 端安装 `ClipCascade-Android-v2.10.apk` 后，填入服务端地址与账号登录，按首页引导完成「无障碍服务 / 悬浮窗 / 忽略电池优化」三项授权即可实现后台自动同步。
+
+---
 
 ## 当前技术实现
 
@@ -109,40 +189,6 @@ ClipCascade 的定位是：以剪贴板为中心，做一个可自部署、可�
 - Android 接收图片会在应用内预览，点击保存后写入公共 `Download` 目录。临时缓存不启动定时任务，也不额外持有唤醒锁。
 - 对截图类内容，当前策略仍然是直接按图片同步，而不是要求用户“先粘贴再复制”。
 - 如果某个平台的截图工具把内容放进了非标准私有格式，仍可能需要继续补平台适配，这属于剪贴板读取层问题，不是协议层新增类型。
-
-## 快速开始
-> 以 macOS 为例 服务端启动
-![alt text](_docs/screenshots/MacServer.jpg)
-
-> 以 macOS 为例 桌面端启动
-![alt text](_docs/screenshots/MacDesktop.jpg)
-
-> win 桌面端
-![alt text](_docs/screenshots/WinDesktop.png)
-
-| Android 桌面端启动 | Desktop UI 端 |
-| :---: | :---: |
-| <img src="_docs/screenshots/AndroidDesktop.jpg" height="450"> | <img src="_docs/screenshots/DesktopUI.png" height="450"> |
-
-桌面命令行程序本身带系统托盘；macOS 和 Windows 的托盘还可以查看剪贴板历史。项目也保留原有的图形窗口版，可按需单独构建。
-
-如果要手动指定账户密码的话，可以这样
-```
-./build/clipcascade-desktop-darwin-arm64 --server http://127.0.0.1:5008 --username admin --password admin123 --save
-```
-
-## 解决什么问题
-
-### 1) 网络问题
-不需要切换软件就能直接同步到另一台电脑
-不同平台的剪切板不够不互通
-不需要安装什么奇怪的输入法登录同步
-不需要联网敏感
-数据也能发
-
-### 2) Android
-很多软件在安卓10以上之后，它就不能在后台了。常驻后台。需要开启一串的东西，因为手机端主要是保证续航。
-很多的常规打包软件都是不具备这样的能力的，需要编写特定化的代码。(当然这里我已经做了)
 
 ## Web 网页剪贴板（server-web-clip）
 
