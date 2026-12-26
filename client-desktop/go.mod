@@ -3,6 +3,7 @@ module github.com/clipcascade/desktop
 go 1.24.0
 
 require (
+	fyne.io/systray v1.12.0
 	github.com/clipcascade/pkg v0.0.0
 	github.com/gen2brain/beeep v0.11.2
 	github.com/getlantern/systray v1.2.2

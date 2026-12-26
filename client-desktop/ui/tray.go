@@ -1,3 +1,5 @@
+//go:build !darwin && !windows
+
 // Package ui 提供系统 tray 和通知功能。
 package ui
 

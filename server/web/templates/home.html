@@ -1,333 +1,204 @@
 <!DOCTYPE html>
-<html lang="en">
-
+<html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ClipCascade - Home</title>
+    <title>ClipCascade — 控制台</title>
     <link rel="stylesheet" href="/assets/style.css">
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
-            min-height: 100vh;
-            color: #e0e0e0;
-            padding: 40px 20px;
-        }
-
-        .container {
-            background: rgba(255, 255, 255, 0.05);
-            backdrop-filter: blur(20px);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            border-radius: 16px;
-            padding: 32px;
-            width: 100%;
-            max-width: 1100px;
-            margin: 0 auto;
-        }
-
-        h1 {
-            font-size: 28px;
-            margin-bottom: 8px;
-        }
-
-        .subtitle {
-            color: #999;
-            margin-bottom: 24px;
-        }
-
-        .panel-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-            gap: 16px;
-            margin-bottom: 24px;
-        }
-
-        .info-box,
-        .section,
-        .stat {
-            background: rgba(255, 255, 255, 0.05);
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            border-radius: 12px;
-        }
-
-        .info-box {
-            padding: 16px;
-        }
-
-        .info-box h3,
-        .section h3 {
-            font-size: 14px;
-            color: #6c63ff;
-            margin-bottom: 8px;
-        }
-
-        .info-box p,
-        .hint {
-            font-size: 13px;
-            color: #cfcfe6;
-            line-height: 1.55;
-        }
-
-        .stats {
-            display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 12px;
-            margin-bottom: 24px;
-        }
-
-        .stat {
-            padding: 14px;
-            text-align: center;
-        }
-
-        .stat .value {
-            font-size: 24px;
-            font-weight: 700;
-            color: #6c63ff;
-        }
-
-        .stat .label {
-            font-size: 11px;
-            color: #999;
-            margin-top: 4px;
-        }
-
-        .section {
-            padding: 18px;
-            margin-bottom: 24px;
-        }
-
-        .section-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 12px;
-            margin-bottom: 12px;
-        }
-
-        .table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        .table th,
-        .table td {
-            padding: 12px 10px;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-            text-align: left;
-            font-size: 13px;
-            vertical-align: top;
-        }
-
-        .table th {
-            font-size: 11px;
-            color: #999;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-        }
-
-        .table tr:last-child td {
-            border-bottom: none;
-        }
-
-        .badge {
-            display: inline-flex;
-            align-items: center;
-            padding: 4px 8px;
-            border-radius: 999px;
-            font-size: 12px;
-            line-height: 1;
-            border: 1px solid rgba(255, 255, 255, 0.12);
-            background: rgba(255, 255, 255, 0.06);
-        }
-
-        .badge.pending {
-            color: #ffd166;
-        }
-
-        .badge.requested {
-            color: #7bdff2;
-        }
-
-        .badge.ready {
-            color: #80ed99;
-        }
-
-        .badge.uploading {
-            color: #a0c4ff;
-        }
-
-        .badge.failed {
-            color: #ff6b6b;
-        }
-
-        .progress {
-            width: 100%;
-            height: 8px;
-            margin-top: 8px;
-            background: rgba(255, 255, 255, 0.08);
-            border-radius: 999px;
-            overflow: hidden;
-        }
-
-        .progress-bar {
-            height: 100%;
-            background: linear-gradient(90deg, #6c63ff, #7bdff2);
-            border-radius: 999px;
-            transition: width .25s ease;
-        }
-
-        .btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            padding: 9px 14px;
-            background: rgba(255, 255, 255, 0.08);
-            border: 1px solid rgba(255, 255, 255, 0.15);
-            border-radius: 8px;
-            color: #e0e0e0;
-            text-decoration: none;
-            font-size: 13px;
-            cursor: pointer;
-            transition: background .2s ease;
-        }
-
-        .btn:hover {
-            background: rgba(255, 255, 255, 0.14);
-        }
-
-        .btn[disabled] {
-            opacity: .6;
-            cursor: wait;
-        }
-
-        .btn-danger {
-            border-color: rgba(255, 107, 107, .3);
-            color: #ff6b6b;
-        }
-
-        .row-actions {
-            display: flex;
-            gap: 8px;
-            flex-wrap: wrap;
-        }
-
-        .muted {
-            color: #999;
-        }
-
-        .empty {
-            padding: 18px 12px;
-            text-align: center;
-            color: #999;
-            font-size: 13px;
-        }
-
-        @media (max-width: 860px) {
-            .stats {
-                grid-template-columns: repeat(2, 1fr);
-            }
-
-            .table,
-            .table thead,
-            .table tbody,
-            .table tr,
-            .table th,
-            .table td {
-                display: block;
-                width: 100%;
-            }
-
-            .table thead {
-                display: none;
-            }
-
-            .table td {
-                padding: 10px 0;
-            }
-        }
-    </style>
+    <script>
+        (function(){var t=localStorage.getItem('cc:theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t;})();
+    </script>
 </head>
-
 <body>
-    <div class="container">
-        <h1>🔗 ClipCascade</h1>
-        <p class="subtitle">Welcome, <strong>{{.username}}</strong></p>
+    <header class="topbar">
+        <div class="topbar-inner">
+            <a href="/" class="brand-link">
+                <span class="brand-mark" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 14l2 2 4-4"/></svg>
+                </span>
+                <span>ClipCascade</span>
+            </a>
 
-        <div class="panel-grid">
-            <div class="info-box">
-                <h3>📡 Server Info</h3>
-                <p>Mode: <strong>{{.mode}}</strong> | Port: <strong>{{.port}}</strong></p>
-                <p>Max message size: <strong>{{.max_size_mib}} MiB</strong></p>
+            <nav class="nav-tabs" aria-label="主导航">
+                <a href="/" class="nav-tab active">概览</a>
+                {{if .is_admin}}
+                <a href="/advance" class="nav-tab">用户管理</a>
+                <a href="/plugins" class="nav-tab">插件与审计</a>
+                {{end}}
+            </nav>
+
+            <div class="topbar-right">
+                <span class="user-pill">{{.username}}</span>
+                <button type="button" class="btn btn-sm" onclick="openSelfPassword()">改密</button>
+                <button type="button" class="btn btn-icon" id="theme-toggle" title="切换明暗主题" aria-label="切换明暗主题">◐</button>
+                <a href="/logout" class="btn btn-sm btn-danger">退出</a>
             </div>
-            <div class="info-box">
-                <h3>📦 File Tiers</h3>
-                <p><strong>&lt;= 8 MiB</strong>: clipboard direct. <strong>8-25 MiB</strong>: HTTP auto relay. <strong>&gt; 25 MiB</strong>: listed here for on-demand web downloads. Server file limit: <strong>{{.file_relay_max}}</strong>. {{if not .file_relay_enabled}}HTTP file relay is disabled.{{end}}</p>
+        </div>
+    </header>
+
+    <main class="page">
+        <div class="page-head">
+            <div>
+                <h1>同步状态与大文件</h1>
+                <p id="my-devices-summary">实时连接指标、本账号在线节点与按需拉取的大文件队列。</p>
+            </div>
+            <div class="row-actions">
+                <button type="button" class="btn" onclick="copyServerOrigin()">复制服务地址</button>
+                <button type="button" class="btn btn-primary" onclick="loadDeferredFiles()">刷新队列</button>
             </div>
         </div>
 
-        <div class="stats" id="stats">
-            <div class="stat">
-                <div class="value" id="active">-</div>
-                <div class="label">Active Connections</div>
+        <section class="stats-grid" id="stats">
+            <div class="stat-card">
+                <div class="stat-label">我的在线设备</div>
+                <div class="stat-value" id="my-online">-</div>
             </div>
-            <div class="stat">
-                <div class="value" id="total">-</div>
-                <div class="label">Total Connections</div>
+            <div class="stat-card">
+                <div class="stat-label">服务在线连接</div>
+                <div class="stat-value" id="active">-</div>
             </div>
-            <div class="stat">
-                <div class="value" id="inbound">-</div>
-                <div class="label">Inbound Messages</div>
+            <div class="stat-card">
+                <div class="stat-label">入站消息</div>
+                <div class="stat-value" id="inbound">-</div>
             </div>
-            <div class="stat">
-                <div class="value" id="outbound">-</div>
-                <div class="label">Outbound Messages</div>
+            <div class="stat-card">
+                <div class="stat-label">出站消息</div>
+                <div class="stat-value" id="outbound">-</div>
             </div>
-        </div>
+        </section>
 
-        <div class="section">
-            <div class="section-header">
-                <div>
-                    <h3>🗂️ Deferred Large Files</h3>
-                    <p class="hint">These are large files registered by your desktop client. Click request/download when you actually need the bytes.</p>
+        <section class="spec-ribbon">
+            <div class="card">
+                <div class="card-head" style="margin-bottom:6px">
+                    <div class="card-title">服务运行参数</div>
+                    <span class="badge ready" id="sync-target-badge">同步目标 - 台</span>
                 </div>
-                <button class="btn" onclick="loadDeferredFiles()">Refresh</button>
+                <div class="meta-row">
+                    <span>传输模式 <strong>{{.mode}}</strong></span>
+                    <span>端口 <strong>{{.port}}</strong></span>
+                    <span>单条上限 <strong>{{.max_size_mib}} MiB</strong></span>
+                    <span>累计连接 <strong id="total">-</strong></span>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-head" style="margin-bottom:6px">
+                    <div class="card-title">文件分级策略</div>
+                    {{if .file_relay_enabled}}<span class="badge ready">HTTP 中转已启用</span>{{else}}<span class="badge pending">HTTP 中转未开启</span>{{end}}
+                </div>
+                <div class="meta-row">
+                    <span><strong>≤ 8 MiB</strong> 剪贴板直传</span>
+                    <span><strong>8–25 MiB</strong> HTTP 中转</span>
+                    <span><strong>&gt; 25 MiB</strong> 按需下载（上限 <strong>{{.file_relay_max}}</strong>）</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <div>
+                    <h2 class="card-title">大文件延迟下载队列</h2>
+                    <p class="card-sub">桌面端登记的超大文件仅保存元数据，需要时再请求源设备按需上传。</p>
+                </div>
+                <input class="input" id="deferred-search" type="search" placeholder="筛选文件名或状态…" style="width:240px;height:34px" oninput="renderDeferredRows(lastDeferredItems)">
             </div>
             <div id="deferred-wrap">
-                <div class="empty">Loading deferred files...</div>
+                <div class="empty">正在加载大文件列表...</div>
             </div>
-        </div>
+        </section>
+    </main>
 
-        <div class="row-actions">
-            {{if .is_admin}}<a href="/advance" class="btn">⚙️ Admin</a>{{end}}
-            <a href="/logout" class="btn btn-danger">🚪 Logout</a>
+    <dialog id="selfPwDialog">
+        <h3 class="dialog-title">修改当前账号密码</h3>
+        <div class="field">
+            <label for="selfNewPw">新密码（至少 4 位）</label>
+            <input class="input" type="password" id="selfNewPw" autocomplete="new-password" placeholder="输入新密码">
         </div>
-        <div class="footer-links">
-            ClipCascade
-            {{if .is_admin}}<a href="/plugins">Automation Plugins</a>{{end}}
-            <a href="/logout">Logout</a>
+        <div class="field">
+            <label for="selfConfirmPw">确认新密码</label>
+            <input class="input" type="password" id="selfConfirmPw" autocomplete="new-password" placeholder="再次输入新密码">
         </div>
-    </div>
+        <div class="dialog-actions">
+            <button type="button" class="btn" onclick="document.getElementById('selfPwDialog').close()">取消</button>
+            <button type="button" class="btn btn-primary" onclick="submitSelfPassword()">保存新密码</button>
+        </div>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
     <script>
+        (function initTheme() {
+            const btn = document.getElementById('theme-toggle');
+            if (!btn) return;
+            btn.addEventListener('click', () => {
+                const cur = document.documentElement.dataset.theme;
+                const sysDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+                const next = (cur ? cur === 'dark' : sysDark) ? 'light' : 'dark';
+                document.documentElement.dataset.theme = next;
+                localStorage.setItem('cc:theme', next);
+            });
+        })();
+
         const watchedDeferredDownloads = new Set();
         let deferredPollTimer = null;
         let lastDeferredItems = [];
+        let toastTimer = null;
+
+        function notify(msg) {
+            const el = document.getElementById('toast');
+            el.textContent = msg;
+            el.classList.add('show');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+        }
+
+        function copyServerOrigin() {
+            const url = window.location.origin;
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(url).then(() => notify('已复制服务地址：' + url));
+                return;
+            }
+            const ta = document.createElement('textarea');
+            ta.value = url;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            notify('已复制服务地址：' + url);
+        }
+
+        function openSelfPassword() {
+            document.getElementById('selfNewPw').value = '';
+            document.getElementById('selfConfirmPw').value = '';
+            document.getElementById('selfPwDialog').showModal();
+            document.getElementById('selfNewPw').focus();
+        }
+
+        async function submitSelfPassword() {
+            const pw = document.getElementById('selfNewPw').value;
+            const pw2 = document.getElementById('selfConfirmPw').value;
+            if (pw.length < 4) return notify('新密码至少需要 4 位');
+            if (pw !== pw2) return notify('两次输入的密码不一致');
+            try {
+                const res = await fetch('/api/update-password', {
+                    method: 'PUT',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ newPassword: pw })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || '密码修改失败');
+                document.getElementById('selfPwDialog').close();
+                notify('密码已更新，桌面/移动端请同步更新登录密码');
+            } catch (e) {
+                notify(e.message || '密码修改失败');
+            }
+        }
 
         function escapeHTML(value) {
             return String(value || '').replace(/[&<>"']/g, ch => ({
-                '&': '&amp;',
-                '<': '&lt;',
-                '>': '&gt;',
-                '"': '&quot;',
-                "'": '&#39;'
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
             }[ch]));
         }
 
@@ -338,75 +209,91 @@
             return date.toLocaleString();
         }
 
+        const STATUS_MAP = {
+            pending: '待请求',
+            requested: '已请求源设备',
+            uploading: '源设备上传中',
+            ready: '可下载',
+            failed: '失败'
+        };
+
         function statusBadge(status) {
             const safe = escapeHTML(status || 'pending');
-            return `<span class="badge ${safe}">${safe}</span>`;
+            const label = escapeHTML(STATUS_MAP[status] || status || 'pending');
+            return `<span class="badge ${safe}">${label}</span>`;
         }
 
         function renderDeferredRows(items) {
-            if (!items.length) {
-                document.getElementById('deferred-wrap').innerHTML = '<div class="empty">No deferred large files yet.</div>';
+            const wrap = document.getElementById('deferred-wrap');
+            const q = (document.getElementById('deferred-search')?.value || '').trim().toLowerCase();
+            const list = q
+                ? items.filter(it => `${it.file_name} ${it.deferred_id} ${it.status} ${STATUS_MAP[it.status] || ''}`.toLowerCase().includes(q))
+                : items;
+            if (!list.length) {
+                wrap.innerHTML = q
+                    ? '<div class="empty">没有匹配该筛选条件的大文件。</div>'
+                    : '<div class="empty">当前暂无登记的大文件。复制超过 25 MiB 的文件时会自动出现在这里。</div>';
                 return;
             }
 
-            const rows = items.map(item => {
+            const rows = list.map(item => {
                 let action = '';
                 const safeDeferredID = escapeHTML(item.deferred_id || '');
                 const safeFileName = escapeHTML(item.file_name || '');
                 if (item.download_url) {
-                    action = `<a class="btn" href="${item.download_url}">Download</a>`;
+                    action = `<a class="btn btn-primary btn-sm" href="${escapeHTML(item.download_url)}">下载</a>`;
                 } else if (item.status === 'requested' || item.status === 'uploading') {
                     const label = item.status === 'uploading'
-                        ? `Uploading ${item.upload_percent || 0}%`
-                        : 'Waiting for source...';
-                    action = `<button class="btn" disabled>${label}</button>`;
+                        ? `上传中 ${item.upload_percent || 0}%`
+                        : '等待源设备...';
+                    action = `<button class="btn btn-sm" disabled>${label}</button>`;
                 } else {
-                    const label = item.status === 'failed' ? 'Retry request' : 'Request download';
-                    action = `<button class="btn" id="request-${item.deferred_id}" onclick="requestDeferred('${item.deferred_id}')">${label}</button>`;
+                    const label = item.status === 'failed' ? '重试请求' : '请求下载';
+                    action = `<button class="btn btn-primary btn-sm" id="request-${safeDeferredID}" data-id="${safeDeferredID}" onclick="requestDeferred(this.dataset.id)">${label}</button>`;
                 }
-                action += `<button class="btn btn-danger" data-deferred-id="${safeDeferredID}" data-file-name="${safeFileName}" onclick="deleteDeferred(this.dataset.deferredId, this.dataset.fileName)">Delete</button>`;
-                const errorLine = item.last_error ? `<div style="margin-top:6px;color:#ff9f9f">${escapeHTML(item.last_error)}</div>` : '';
-                const detailLine = item.status_detail ? `<div class="muted" style="margin-top:6px">${escapeHTML(item.status_detail)}</div>` : '';
+                action += `<button class="btn btn-sm btn-danger" data-deferred-id="${safeDeferredID}" data-file-name="${safeFileName}" onclick="deleteDeferred(this.dataset.deferredId, this.dataset.fileName)">删除</button>`;
+
+                const errorLine = item.last_error ? `<div style="margin-top:6px;color:var(--red);font-size:12.5px">${escapeHTML(item.last_error)}</div>` : '';
+                const detailLine = item.status_detail ? `<div class="muted" style="margin-top:4px">${escapeHTML(item.status_detail)}</div>` : '';
                 const progressLine = item.status === 'uploading'
                     ? `<div class="progress"><div class="progress-bar" style="width:${Math.max(0, Math.min(100, item.upload_percent || 0))}%"></div></div>`
                     : '';
+
                 return `
                     <tr>
                         <td>
-                            <div><strong>${escapeHTML(item.file_name)}</strong></div>
-                            <div class="muted">${escapeHTML(item.deferred_id)}</div>
+                            <div style="font-weight:600;word-break:break-all">${safeFileName}</div>
+                            <div class="muted mono">${safeDeferredID}</div>
                             ${detailLine}
                             ${progressLine}
                             ${errorLine}
                         </td>
-                        <td>${escapeHTML(item.file_size_human)}</td>
-                        <td>${statusBadge(item.status)}</td>
-                        <td>
-                            <div>${formatDate(item.created_at)}</div>
-                            ${item.requested_at ? `<div class="muted">Requested ${formatDate(item.requested_at)}</div>` : ''}
-                            ${item.upload_updated ? `<div class="muted">Updated ${formatDate(item.upload_updated)}</div>` : ''}
-                            ${item.upload_speed_human ? `<div class="muted">Speed ${escapeHTML(item.upload_speed_human)}</div>` : ''}
-                            <div class="muted">Expires ${formatDate(item.expires_at)}</div>
+                        <td class="mono" style="white-space:nowrap">${escapeHTML(item.file_size_human)}</td>
+                        <td style="white-space:nowrap">${statusBadge(item.status)}</td>
+                        <td class="muted" style="white-space:nowrap">
+                            <div>创建 ${formatDate(item.created_at)}</div>
+                            ${item.upload_speed_human ? `<div>速率 ${escapeHTML(item.upload_speed_human)}</div>` : ''}
+                            <div>过期 ${formatDate(item.expires_at)}</div>
                         </td>
-                        <td>
-                            <div class="row-actions">${action}</div>
-                        </td>
+                        <td><div class="row-actions">${action}</div></td>
                     </tr>`;
             }).join('');
 
-            document.getElementById('deferred-wrap').innerHTML = `
-                <table class="table">
-                    <thead>
-                        <tr>
-                            <th>File</th>
-                            <th>Size</th>
-                            <th>Status</th>
-                            <th>Timeline</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>${rows}</tbody>
-                </table>`;
+            wrap.innerHTML = `
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>文件</th>
+                                <th>大小</th>
+                                <th>状态</th>
+                                <th>时间</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </div>`;
         }
 
         function clearDeferredPolling() {
@@ -417,10 +304,7 @@
         }
 
         function scheduleDeferredPolling(delay = 1000) {
-            if (document.hidden) {
-                clearDeferredPolling();
-                return;
-            }
+            if (document.hidden) { clearDeferredPolling(); return; }
             clearDeferredPolling();
             deferredPollTimer = window.setTimeout(() => {
                 deferredPollTimer = null;
@@ -435,9 +319,7 @@
         function handleDeferredWatchTransitions(items) {
             const visibleDeferredIDs = new Set(items.map(item => item.deferred_id));
             for (const item of items) {
-                if (!watchedDeferredDownloads.has(item.deferred_id)) {
-                    continue;
-                }
+                if (!watchedDeferredDownloads.has(item.deferred_id)) continue;
                 if (item.download_url) {
                     watchedDeferredDownloads.delete(item.deferred_id);
                     clearDeferredPolling();
@@ -446,30 +328,46 @@
                 }
                 if (item.status === 'failed' || (item.status === 'pending' && item.last_error)) {
                     watchedDeferredDownloads.delete(item.deferred_id);
-                    alert(item.status_detail || item.last_error || 'Request failed');
+                    notify(item.status_detail || item.last_error || '请求失败');
                     return false;
                 }
             }
             for (const watchedID of Array.from(watchedDeferredDownloads)) {
                 if (!visibleDeferredIDs.has(watchedID)) {
                     watchedDeferredDownloads.delete(watchedID);
-                    alert('This deferred file is no longer available. It may have expired or been removed.');
+                    notify('该文件已过期或被移除');
                 }
             }
             return false;
         }
 
         async function loadStats() {
+            if (document.hidden) return;
             try {
-                const res = await fetch('/api/ws-stats', { credentials: 'same-origin' });
-                if (!res.ok || res.redirected) return;
-                const data = await res.json();
-                document.getElementById('active').textContent = data.active_connections || 0;
-                document.getElementById('total').textContent = data.total_connections || 0;
-                document.getElementById('inbound').textContent = data.total_inbound_msgs || 0;
-                document.getElementById('outbound').textContent = data.total_outbound_msgs || 0;
+                const [wsRes, devRes] = await Promise.all([
+                    fetch('/api/ws-stats', { credentials: 'same-origin' }),
+                    fetch('/api/devices/online', { credentials: 'same-origin' })
+                ]);
+                if (wsRes.ok && !wsRes.redirected) {
+                    const data = await wsRes.json();
+                    document.getElementById('active').textContent = data.active_connections || 0;
+                    document.getElementById('total').textContent = data.total_connections || 0;
+                    document.getElementById('inbound').textContent = data.total_inbound_msgs || 0;
+                    document.getElementById('outbound').textContent = data.total_outbound_msgs || 0;
+                }
+                if (devRes.ok && !devRes.redirected) {
+                    const dev = await devRes.json();
+                    const online = dev.online_devices || 0;
+                    const targets = dev.sync_targets || 0;
+                    document.getElementById('my-online').textContent = online;
+                    document.getElementById('sync-target-badge').textContent = `同步目标 ${targets} 台`;
+                    document.getElementById('my-devices-summary').textContent =
+                        online > 0
+                            ? `账号 ${dev.username || ''} 当前有 ${online} 台设备在线，复制时将自动同步至其余 ${targets} 台设备。`
+                            : '当前暂无客户端连接到此账号，启动桌面端或手机端后即可实时同步。';
+                }
             } catch (e) {
-                console.error('ws-stats error:', e);
+                console.error('stats error:', e);
             }
         }
 
@@ -478,17 +376,14 @@
                 const res = await fetch('/api/files/deferred', { credentials: 'same-origin' });
                 if (!res.ok || res.redirected) {
                     clearDeferredPolling();
-                    document.getElementById('deferred-wrap').innerHTML = '<div class="empty">Failed to load deferred files.</div>';
+                    document.getElementById('deferred-wrap').innerHTML = '<div class="empty">加载大文件列表失败。</div>';
                     return;
                 }
                 const data = await res.json();
                 const items = Array.isArray(data) ? data : [];
                 lastDeferredItems = items;
                 renderDeferredRows(items);
-                const redirectedToDownload = handleDeferredWatchTransitions(items);
-                if (redirectedToDownload) {
-                    return;
-                }
+                if (handleDeferredWatchTransitions(items)) return;
                 if (hasActiveDeferredWork(items) || watchedDeferredDownloads.size > 0) {
                     scheduleDeferredPolling();
                     return;
@@ -497,60 +392,51 @@
             } catch (e) {
                 console.error('deferred-files error:', e);
                 clearDeferredPolling();
-                document.getElementById('deferred-wrap').innerHTML = '<div class="empty">Failed to load deferred files.</div>';
+                document.getElementById('deferred-wrap').innerHTML = '<div class="empty">网络异常，无法加载列表。</div>';
             }
         }
 
         async function requestDeferred(deferredID) {
             const btn = document.getElementById(`request-${deferredID}`);
-            if (btn) {
-                btn.disabled = true;
-                btn.textContent = 'Requesting...';
-            }
+            if (btn) { btn.disabled = true; btn.textContent = '请求中...'; }
             try {
-                const res = await fetch(`/api/files/deferred/${deferredID}/request`, {
+                const res = await fetch(`/api/files/deferred/${encodeURIComponent(deferredID)}/request`, {
                     method: 'POST',
                     credentials: 'same-origin'
                 });
                 const data = await res.json().catch(() => ({}));
-                if (!res.ok) {
-                    throw new Error(data.error || 'request failed');
-                }
+                if (!res.ok) throw new Error(data.error || '请求失败');
                 const item = data.item || data;
                 if ((data.active_clients || 0) === 0) {
-                    throw new Error(item.status_detail || item.last_error || 'No online source desktop client is available');
+                    throw new Error(item.status_detail || item.last_error || '当前没有在线的源桌面端');
                 }
                 if (item.download_url) {
                     window.location.href = item.download_url;
                     return;
                 }
                 watchedDeferredDownloads.add(deferredID);
+                notify('已通知源桌面端开始上传');
                 await loadDeferredFiles();
             } catch (e) {
-                console.error('request deferred failed:', e);
-                alert(e.message || 'Request failed');
+                notify(e.message || '请求失败');
                 await loadDeferredFiles();
             }
         }
 
         async function deleteDeferred(deferredID, fileName) {
-            if (!confirm(`Delete "${fileName}" from the server list? Any uploaded relay copy on the server will also be removed.`)) {
-                return;
-            }
+            if (!confirm(`确认从服务端删除 "${fileName}" 吗？已中转的临时副本也会一并清理。`)) return;
             watchedDeferredDownloads.delete(deferredID);
             try {
-                const res = await fetch(`/api/files/deferred/${deferredID}`, {
+                const res = await fetch(`/api/files/deferred/${encodeURIComponent(deferredID)}`, {
                     method: 'DELETE',
                     credentials: 'same-origin'
                 });
                 const data = await res.json().catch(() => ({}));
-                if (!res.ok) {
-                    throw new Error(data.error || 'delete failed');
-                }
+                if (!res.ok) throw new Error(data.error || '删除失败');
+                notify('已删除');
                 await loadDeferredFiles();
             } catch (e) {
-                console.error('delete deferred failed:', e);
-                alert(e.message || 'Delete failed');
+                notify(e.message || '删除失败');
                 await loadDeferredFiles();
             }
         }
@@ -559,15 +445,12 @@
         loadDeferredFiles();
         setInterval(loadStats, 3000);
         document.addEventListener('visibilitychange', () => {
-            if (document.hidden) {
-                clearDeferredPolling();
-                return;
-            }
+            if (document.hidden) { clearDeferredPolling(); return; }
+            loadStats();
             if (watchedDeferredDownloads.size > 0 || hasActiveDeferredWork(lastDeferredItems)) {
                 loadDeferredFiles();
             }
         });
     </script>
 </body>
-
 </html>

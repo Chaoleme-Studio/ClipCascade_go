@@ -3,7 +3,9 @@ package main
 import (
 	"flag"
 	"fmt"
+	"image/color"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -27,6 +29,82 @@ import (
 )
 
 var Version = "2.9"
+
+// clipCascadeTheme provides a clean neutral-slate + cobalt-blue theme with zero extra memory overhead.
+type clipCascadeTheme struct {
+	base fyne.Theme
+}
+
+func (t clipCascadeTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) color.Color {
+	dark := variant == theme.VariantDark
+	switch name {
+	case theme.ColorNamePrimary:
+		if dark {
+			return color.NRGBA{R: 96, G: 165, B: 250, A: 255}
+		}
+		return color.NRGBA{R: 37, G: 99, B: 235, A: 255}
+	case theme.ColorNameBackground:
+		if dark {
+			return color.NRGBA{R: 11, G: 16, B: 27, A: 255}
+		}
+		return color.NRGBA{R: 246, G: 248, B: 251, A: 255}
+	case theme.ColorNameOverlayBackground, theme.ColorNameMenuBackground:
+		if dark {
+			return color.NRGBA{R: 17, G: 24, B: 39, A: 255}
+		}
+		return color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+	case theme.ColorNameInputBackground:
+		if dark {
+			return color.NRGBA{R: 24, G: 34, B: 53, A: 255}
+		}
+		return color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+	case theme.ColorNameButton:
+		if dark {
+			return color.NRGBA{R: 30, G: 41, B: 59, A: 255}
+		}
+		return color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+	case theme.ColorNameInputBorder, theme.ColorNameSeparator:
+		if dark {
+			return color.NRGBA{R: 51, G: 65, B: 85, A: 255}
+		}
+		return color.NRGBA{R: 218, G: 224, B: 234, A: 255}
+	case theme.ColorNameForeground:
+		if dark {
+			return color.NRGBA{R: 241, G: 245, B: 249, A: 255}
+		}
+		return color.NRGBA{R: 15, G: 23, B: 42, A: 255}
+	case theme.ColorNamePlaceHolder, theme.ColorNameDisabled:
+		if dark {
+			return color.NRGBA{R: 148, G: 163, B: 184, A: 255}
+		}
+		return color.NRGBA{R: 100, G: 116, B: 139, A: 255}
+	case theme.ColorNameSuccess:
+		return color.NRGBA{R: 16, G: 185, B: 129, A: 255}
+	case theme.ColorNameError:
+		return color.NRGBA{R: 220, G: 38, B: 38, A: 255}
+	}
+	return t.base.Color(name, variant)
+}
+
+func (t clipCascadeTheme) Font(style fyne.TextStyle) fyne.Resource { return t.base.Font(style) }
+func (t clipCascadeTheme) Icon(name fyne.ThemeIconName) fyne.Resource {
+	return t.base.Icon(name)
+}
+func (t clipCascadeTheme) Size(name fyne.ThemeSizeName) float32 {
+	switch name {
+	case theme.SizeNamePadding:
+		return 6
+	case theme.SizeNameInnerPadding:
+		return 10
+	case theme.SizeNameInputRadius:
+		return 8
+	case theme.SizeNameSelectionRadius:
+		return 8
+	case theme.SizeNameText:
+		return 13.5
+	}
+	return t.base.Size(name)
+}
 
 func main() {
 	serverURL := flag.String("server", "", "Server URL")
@@ -64,9 +142,9 @@ func main() {
 	}
 
 	uiApp := fyneapp.NewWithID("com.clipcascade.desktopui")
-	uiApp.Settings().SetTheme(theme.DefaultTheme())
+	uiApp.Settings().SetTheme(clipCascadeTheme{base: theme.DefaultTheme()})
 	w := uiApp.NewWindow("ClipCascade")
-	w.Resize(fyne.NewSize(920, 720))
+	w.Resize(fyne.NewSize(980, 680))
 
 	client := desktopapp.NewWindowApplication(cfg)
 	if err := client.Start(true); err != nil {
@@ -74,23 +152,35 @@ func main() {
 	}
 
 	var deferredFiles []transfer.DeferredFileRecord
-	var historyItems []desktopapp.HistoryItem
+	var selectedDeferredIdx = -1
+	var allHistory []desktopapp.HistoryItem
+	var visibleHistory []desktopapp.HistoryItem
+	var selectedHistory *desktopapp.HistoryItem
 	var transferItems []transfer.Task
+	var searchQuery string
+	var typeFilter = "全部"
+
+	// Top Header Bar
+	statusDot := canvas.NewCircle(color.NRGBA{R: 148, G: 163, B: 184, A: 255})
+	dotWrap := container.NewCenter(container.NewGridWrap(fyne.NewSize(10, 10), statusDot))
 
 	title := widget.NewLabelWithStyle("ClipCascade", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	subtitle := widget.NewLabel(fmt.Sprintf("跨设备剪贴板同步 · v%s", Version))
-	subtitle.Importance = widget.LowImportance
+	e2eeBadge := widget.NewLabel(e2eeText(cfg.E2EEEnabled))
+	e2eeBadge.Importance = widget.LowImportance
+	statusValue := widget.NewLabelWithStyle("未连接", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	deviceCount := widget.NewLabel("· 在线 -")
+	deviceCount.Importance = widget.LowImportance
+	footerNote := widget.NewLabel("在左侧选择记录即可在右侧查看全文或图片，点「复制回填」立即写入系统剪贴板")
+	footerNote.Importance = widget.LowImportance
 
-	statusValue := widget.NewLabelWithStyle("Disconnected", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	statusDetail := widget.NewLabel("未连接")
+	statusDetail := widget.NewLabel("尚未连接服务端")
 	statusDetail.Wrapping = fyne.TextWrapWord
 	statusTime := widget.NewLabel("更新时间：暂无")
 	statusTime.Importance = widget.LowImportance
-	deviceCount := widget.NewLabel("在线设备：暂无")
-	deviceCount.Importance = widget.LowImportance
 	lastEvent := widget.NewLabel("最近事件：暂无同步记录")
 	lastEvent.Wrapping = fyne.TextWrapWord
 
+	// Connection settings form controls
 	serverEntry := widget.NewSelectEntry(nil)
 	serverEntry.SetPlaceHolder("服务器地址，例如 http://192.168.1.8:5008")
 	serverEntry.SetText(cfg.ServerURL)
@@ -100,18 +190,18 @@ func main() {
 	passEntry := widget.NewPasswordEntry()
 	passEntry.SetPlaceHolder("密码")
 	passEntry.SetText(cfg.Password)
-	e2eeCheck := widget.NewCheck("启用端到端加密", nil)
+	e2eeCheck := widget.NewCheck("端到端加密 (E2EE)", nil)
 	e2eeCheck.SetChecked(cfg.E2EEEnabled)
-	p2pCheck := widget.NewCheck("启用 P2P 辅助通道", nil)
+	p2pCheck := widget.NewCheck("P2P 加速通道", nil)
 	p2pCheck.SetChecked(cfg.P2PEnabled)
-	autoReconnectCheck := widget.NewCheck("自动重连", nil)
+	autoReconnectCheck := widget.NewCheck("断线自动重连", nil)
 	autoReconnectCheck.SetChecked(cfg.AutoReconnect)
 	stunEntry := widget.NewEntry()
 	stunEntry.SetPlaceHolder(constants.DefaultStunURL)
 	stunEntry.SetText(cfg.StunURL)
 
 	saveCurrentConfig := func() error {
-		return client.SaveConfig(
+		err := client.SaveConfig(
 			serverEntry.Text,
 			userEntry.Text,
 			passEntry.Text,
@@ -120,8 +210,13 @@ func main() {
 			autoReconnectCheck.Checked,
 			stunEntry.Text,
 		)
+		if err == nil {
+			e2eeBadge.SetText(e2eeText(e2eeCheck.Checked))
+		}
+		return err
 	}
 
+	var filesList *widget.List
 	refreshDeferred := func(showError bool) {
 		go func() {
 			items, err := client.ListDeferredFiles()
@@ -133,34 +228,16 @@ func main() {
 					return
 				}
 				deferredFiles = items
+				if selectedDeferredIdx >= len(deferredFiles) {
+					selectedDeferredIdx = -1
+				}
+				if filesList != nil {
+					filesList.Refresh()
+				}
 			})
 		}()
 	}
 
-	discoverBtn := widget.NewButtonWithIcon("发现", theme.SearchIcon(), func() {
-		go func() {
-			urls, err := client.DiscoverServers()
-			fyne.Do(func() {
-				if err != nil {
-					dialog.ShowError(err, w)
-					return
-				}
-				sort.Strings(urls)
-				serverEntry.SetOptions(urls)
-				if strings.TrimSpace(serverEntry.Text) == "" && len(urls) > 0 {
-					serverEntry.SetText(urls[0])
-				}
-			})
-		}()
-	})
-
-	saveBtn := widget.NewButtonWithIcon("保存配置", theme.DocumentSaveIcon(), func() {
-		if err := saveCurrentConfig(); err != nil {
-			dialog.ShowError(err, w)
-			return
-		}
-		dialog.ShowInformation("ClipCascade", "配置已保存", w)
-	})
 	connectBtn := widget.NewButtonWithIcon("连接", theme.LoginIcon(), func() {
 		if err := saveCurrentConfig(); err != nil {
 			dialog.ShowError(err, w)
@@ -168,8 +245,24 @@ func main() {
 		}
 		go client.Connect()
 	})
+	connectBtn.Importance = widget.HighImportance
 	disconnectBtn := widget.NewButtonWithIcon("断开", theme.LogoutIcon(), func() {
 		go client.Disconnect()
+	})
+	webBtn := widget.NewButtonWithIcon("网页后台", theme.ComputerIcon(), func() {
+		raw := strings.TrimSpace(serverEntry.Text)
+		if raw == "" {
+			dialog.ShowInformation("ClipCascade", "请先在「连接与设置」中填写服务端地址", w)
+			return
+		}
+		parsed, err := url.Parse(raw)
+		if err != nil {
+			dialog.ShowError(err, w)
+			return
+		}
+		if err := uiApp.OpenURL(parsed); err != nil {
+			dialog.ShowError(err, w)
+		}
 	})
 	refreshBtn := widget.NewButtonWithIcon("刷新", theme.ViewRefreshIcon(), func() {
 		go func() {
@@ -180,85 +273,221 @@ func main() {
 		refreshDeferred(true)
 	})
 
-	historyList := widget.NewList(
-		func() int { return len(historyItems) },
-		func() fyne.CanvasObject {
-			icon := widget.NewIcon(theme.ContentCopyIcon())
-			meta := widget.NewLabel("方向 · 时间")
-			meta.Importance = widget.LowImportance
-			body := widget.NewLabel("内容")
-			body.Wrapping = fyne.TextWrapWord
-			return container.NewBorder(nil, nil, icon, nil, container.NewVBox(meta, body))
-		},
-		func(id widget.ListItemID, obj fyne.CanvasObject) {
-			if id < 0 || id >= len(historyItems) {
+	// Tab 1: Master-Detail Clipboard Workspace
+	previewMeta := widget.NewLabelWithStyle("未选择记录", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	previewBody := widget.NewLabel("从左侧选择一条历史记录即可预览全文或图片。")
+	previewBody.Wrapping = fyne.TextWrapWord
+	previewTextScroll := container.NewVScroll(container.NewPadded(previewBody))
+	previewImageHost := container.NewCenter()
+	previewImageHost.Hide()
+
+	var openImgBtn *widget.Button
+	var copySelBtn *widget.Button
+
+	renderDetail := func(item *desktopapp.HistoryItem) {
+		selectedHistory = item
+		if item == nil {
+			previewMeta.SetText("未选择记录")
+			previewBody.SetText("在任意设备复制文本、截图或文件后，这里会实时同步并支持一键回填。")
+			previewTextScroll.Show()
+			previewImageHost.Hide()
+			copySelBtn.Disable()
+			openImgBtn.Hide()
+			return
+		}
+		copySelBtn.Enable()
+		kind := "文本"
+		if item.Type == constants.TypeImage {
+			kind = "图片"
+		} else if item.Type != constants.TypeText {
+			kind = "文件"
+		}
+		extra := item.DisplaySize
+		if extra == "" && item.Type == constants.TypeText {
+			extra = fmt.Sprintf("%d 字", len([]rune(item.TextContent())))
+		}
+		previewMeta.SetText(fmt.Sprintf("%s · %s · %s · %s", directionLabel(item.Direction), kind, item.CreatedAt.Format("15:04:05"), extra))
+
+		if item.Type == constants.TypeImage && item.ImagePath != "" {
+			if _, err := os.Stat(item.ImagePath); err == nil {
+				img := canvas.NewImageFromFile(item.ImagePath)
+				img.FillMode = canvas.ImageFillContain
+				img.SetMinSize(fyne.NewSize(420, 320))
+				previewImageHost.Objects = []fyne.CanvasObject{img}
+				previewImageHost.Refresh()
+				previewImageHost.Show()
+				previewTextScroll.Hide()
+				openImgBtn.Show()
 				return
 			}
-			row := obj.(*fyne.Container)
-			icon := row.Objects[1].(*widget.Icon)
-			box := row.Objects[0].(*fyne.Container)
-			meta := box.Objects[0].(*widget.Label)
-			body := box.Objects[1].(*widget.Label)
-			item := historyItems[id]
-			icon.SetResource(historyIcon(item.Type))
-			meta.SetText(fmt.Sprintf("%s · %s", directionLabel(item.Direction), item.CreatedAt.Format("15:04:05")))
-			body.SetText(historyBody(item))
-		},
-	)
-	historyList.OnSelected = func(id widget.ListItemID) {
-		if id < 0 || id >= len(historyItems) {
+		}
+		openImgBtn.Hide()
+		previewImageHost.Hide()
+		previewTextScroll.Show()
+		text := item.TextContent()
+		if item.Type != constants.TypeText {
+			text = fmt.Sprintf("文件名：%s\n大小：%s", item.FileName, item.DisplaySize)
+		}
+		if len([]rune(text)) > 8000 {
+			text = string([]rune(text)[:8000]) + "\n…"
+		}
+		previewBody.SetText(text)
+	}
+
+	copySelBtn = widget.NewButtonWithIcon("复制回填", theme.ContentCopyIcon(), func() {
+		if selectedHistory == nil {
 			return
 		}
-		item := historyItems[id]
-		historyList.Unselect(id)
-		if item.Type == constants.TypeImage && item.ImagePath != "" {
-			showImagePreview(w, item.ImagePath)
+		if err := client.CopyHistory(selectedHistory.ID); err != nil {
+			dialog.ShowError(err, w)
 			return
 		}
-		if item.Type == constants.TypeText && strings.TrimSpace(item.Text) != "" {
-			w.Clipboard().SetContent(item.Text)
-			dialog.ShowInformation("ClipCascade", "历史文本已写入本机剪贴板", w)
+		footerNote.SetText("✓ 已回填到系统剪贴板 · " + time.Now().Format("15:04:05"))
+	})
+	copySelBtn.Importance = widget.HighImportance
+	copySelBtn.Disable()
+
+	openImgBtn = widget.NewButtonWithIcon("放大查看", theme.ZoomInIcon(), func() {
+		if selectedHistory != nil && selectedHistory.ImagePath != "" {
+			showImagePreview(w, selectedHistory.ImagePath)
+		}
+	})
+	openImgBtn.Hide()
+
+	applyHistoryFilter := func() {
+		q := strings.ToLower(strings.TrimSpace(searchQuery))
+		filtered := make([]desktopapp.HistoryItem, 0, len(allHistory))
+		for _, item := range allHistory {
+			switch typeFilter {
+			case "文本":
+				if item.Type != constants.TypeText {
+					continue
+				}
+			case "图片":
+				if item.Type != constants.TypeImage {
+					continue
+				}
+			case "文件":
+				if item.Type == constants.TypeText || item.Type == constants.TypeImage {
+					continue
+				}
+			}
+			if q != "" && !strings.Contains(strings.ToLower(item.TextContent()), q) &&
+				!strings.Contains(strings.ToLower(item.FileName), q) {
+				continue
+			}
+			filtered = append(filtered, item)
+		}
+		visibleHistory = filtered
+		if len(visibleHistory) > 0 {
+			itemCopy := visibleHistory[0]
+			renderDetail(&itemCopy)
+		} else {
+			renderDetail(nil)
 		}
 	}
 
-	clearHistoryBtn := widget.NewButtonWithIcon("清空", theme.DeleteIcon(), func() {
-		client.ClearHistory()
-	})
-	historyPane := container.NewBorder(
-		container.NewHBox(widget.NewLabel("剪贴板历史"), layoutSpacer(), clearHistoryBtn),
-		nil, nil, nil,
-		historyList,
-	)
-
-	filesList := widget.NewList(
-		func() int { return len(deferredFiles) },
+	historyList := widget.NewList(
+		func() int { return len(visibleHistory) },
 		func() fyne.CanvasObject {
-			icon := widget.NewIcon(theme.FileIcon())
-			meta := widget.NewLabel("状态")
-			meta.Importance = widget.LowImportance
-			name := widget.NewLabel("文件")
-			name.Wrapping = fyne.TextWrapWord
-			return container.NewBorder(nil, nil, icon, nil, container.NewVBox(meta, name))
+			icon := widget.NewIcon(theme.ContentCopyIcon())
+			titleTxt := canvas.NewText("内容", theme.Color(theme.ColorNameForeground))
+			titleTxt.TextSize = 13.5
+			titleTxt.TextStyle = fyne.TextStyle{Bold: true}
+			metaTxt := canvas.NewText("方向 · 时间", theme.Color(theme.ColorNamePlaceHolder))
+			metaTxt.TextSize = 11.5
+			textStack := container.New(layout.NewCustomPaddedVBoxLayout(3), titleTxt, metaTxt)
+			return container.New(
+				layout.NewCustomPaddedLayout(6, 6, 10, 10),
+				container.NewBorder(nil, nil, container.NewCenter(icon), nil, textStack),
+			)
 		},
 		func(id widget.ListItemID, obj fyne.CanvasObject) {
-			if id < 0 || id >= len(deferredFiles) {
+			if id < 0 || id >= len(visibleHistory) {
 				return
 			}
-			row := obj.(*fyne.Container)
-			box := row.Objects[0].(*fyne.Container)
-			meta := box.Objects[0].(*widget.Label)
-			name := box.Objects[1].(*widget.Label)
-			item := deferredFiles[id]
-			meta.SetText(fmt.Sprintf("%s · %s", deferredStatus(item), item.FileSizeHuman))
-			name.SetText(item.FileName)
+			padded := obj.(*fyne.Container)
+			row := padded.Objects[0].(*fyne.Container)
+			textStack := row.Objects[0].(*fyne.Container)
+			iconWrap := row.Objects[1].(*fyne.Container)
+			icon := iconWrap.Objects[0].(*widget.Icon)
+			titleTxt := textStack.Objects[0].(*canvas.Text)
+			metaTxt := textStack.Objects[1].(*canvas.Text)
+
+			item := visibleHistory[id]
+			icon.SetResource(historyIcon(item.Type))
+			titleTxt.Text = truncateSingleLine(historyBody(item), 34)
+			titleTxt.Color = uiApp.Settings().Theme().Color(theme.ColorNameForeground, uiApp.Settings().ThemeVariant())
+			titleTxt.Refresh()
+			metaTxt.Text = fmt.Sprintf("%s · %s", directionLabel(item.Direction), item.CreatedAt.Format("15:04:05"))
+			metaTxt.Color = uiApp.Settings().Theme().Color(theme.ColorNamePlaceHolder, uiApp.Settings().ThemeVariant())
+			metaTxt.Refresh()
 		},
 	)
-	filesList.OnSelected = func(id widget.ListItemID) {
-		if id < 0 || id >= len(deferredFiles) {
+	historyList.OnSelected = func(id widget.ListItemID) {
+		if id < 0 || id >= len(visibleHistory) {
 			return
 		}
-		item := deferredFiles[id]
-		filesList.Unselect(id)
+		item := visibleHistory[id]
+		renderDetail(&item)
+	}
+
+	searchEntry := widget.NewEntry()
+	searchEntry.SetPlaceHolder("搜索文本、文件名…")
+	searchEntry.OnChanged = func(s string) {
+		searchQuery = s
+		applyHistoryFilter()
+		historyList.Refresh()
+	}
+
+	typeSelect := widget.NewSelect([]string{"全部", "文本", "图片", "文件"}, func(v string) {
+		typeFilter = v
+		applyHistoryFilter()
+		historyList.Refresh()
+	})
+	typeSelect.SetSelected("全部")
+
+	clearHistoryBtn := widget.NewButtonWithIcon("清空", theme.DeleteIcon(), func() {
+		dialog.ShowConfirm("清空历史", "确认清空本机所有剪贴板历史记录吗？", func(ok bool) {
+			if !ok {
+				return
+			}
+			if err := client.ClearHistory(); err != nil {
+				dialog.ShowError(err, w)
+				return
+			}
+			footerNote.SetText("已清空本地剪贴板历史")
+		}, w)
+	})
+
+	leftTop := container.NewVBox(
+		container.NewBorder(nil, nil, nil, typeSelect, searchEntry),
+	)
+	leftPane := container.NewBorder(container.NewPadded(leftTop), nil, nil, nil, historyList)
+
+	detailHeader := container.NewPadded(container.NewHBox(
+		previewMeta,
+		layoutSpacer(),
+		openImgBtn,
+		copySelBtn,
+		clearHistoryBtn,
+	))
+	rightPane := container.NewBorder(
+		container.NewVBox(detailHeader, widget.NewSeparator()),
+		nil, nil, nil,
+		container.NewStack(previewTextScroll, previewImageHost),
+	)
+
+	historySplit := container.NewHSplit(leftPane, rightPane)
+	historySplit.SetOffset(0.42)
+	historyPane := container.NewBorder(nil, container.NewPadded(footerNote), nil, nil, historySplit)
+
+	// Tab 2: Deferred Large Files + Active Transfers
+	actionFileBtn := widget.NewButtonWithIcon("请求 / 下载选中文件", theme.DownloadIcon(), func() {
+		if selectedDeferredIdx < 0 || selectedDeferredIdx >= len(deferredFiles) {
+			return
+		}
+		item := deferredFiles[selectedDeferredIdx]
 		go func() {
 			if item.Status == "ready" && item.RelayID != "" {
 				path, err := client.DownloadDeferredFile(item)
@@ -277,29 +506,76 @@ func main() {
 					dialog.ShowError(err, w)
 					return
 				}
-				dialog.ShowInformation("ClipCascade", fmt.Sprintf("已请求源设备上传，在线源设备：%d", active), w)
+				footerNote.SetText(fmt.Sprintf("已请求源设备上传（在线源设备：%d）", active))
 				refreshDeferred(false)
 			})
 		}()
-	}
-	filesPane := container.NewBorder(
-		container.NewHBox(widget.NewLabel("大文件"), layoutSpacer(), widget.NewButtonWithIcon("刷新", theme.ViewRefreshIcon(), func() { refreshDeferred(true) })),
-		nil, nil, nil,
-		filesList,
+	})
+	actionFileBtn.Importance = widget.HighImportance
+	actionFileBtn.Disable()
+
+	filesList = widget.NewList(
+		func() int { return len(deferredFiles) },
+		func() fyne.CanvasObject {
+			icon := widget.NewIcon(theme.FileIcon())
+			nameTxt := canvas.NewText("文件", theme.Color(theme.ColorNameForeground))
+			nameTxt.TextSize = 13.5
+			nameTxt.TextStyle = fyne.TextStyle{Bold: true}
+			metaTxt := canvas.NewText("状态", theme.Color(theme.ColorNamePlaceHolder))
+			metaTxt.TextSize = 11.5
+			textStack := container.New(layout.NewCustomPaddedVBoxLayout(3), nameTxt, metaTxt)
+			return container.New(
+				layout.NewCustomPaddedLayout(6, 6, 10, 10),
+				container.NewBorder(nil, nil, container.NewCenter(icon), nil, textStack),
+			)
+		},
+		func(id widget.ListItemID, obj fyne.CanvasObject) {
+			if id < 0 || id >= len(deferredFiles) {
+				return
+			}
+			padded := obj.(*fyne.Container)
+			row := padded.Objects[0].(*fyne.Container)
+			textStack := row.Objects[0].(*fyne.Container)
+			nameTxt := textStack.Objects[0].(*canvas.Text)
+			metaTxt := textStack.Objects[1].(*canvas.Text)
+			item := deferredFiles[id]
+			nameTxt.Text = truncateSingleLine(item.FileName, 44)
+			nameTxt.Color = uiApp.Settings().Theme().Color(theme.ColorNameForeground, uiApp.Settings().ThemeVariant())
+			nameTxt.Refresh()
+			metaTxt.Text = fmt.Sprintf("%s · %s", deferredStatus(item), item.FileSizeHuman)
+			metaTxt.Color = uiApp.Settings().Theme().Color(theme.ColorNamePlaceHolder, uiApp.Settings().ThemeVariant())
+			metaTxt.Refresh()
+		},
 	)
+	filesList.OnSelected = func(id widget.ListItemID) {
+		if id < 0 || id >= len(deferredFiles) {
+			selectedDeferredIdx = -1
+			actionFileBtn.Disable()
+			return
+		}
+		selectedDeferredIdx = id
+		item := deferredFiles[id]
+		if item.Status == "ready" && item.RelayID != "" {
+			actionFileBtn.SetText("下载到本地并写入剪贴板")
+		} else {
+			actionFileBtn.SetText("向源设备请求上传")
+		}
+		actionFileBtn.Enable()
+	}
 
 	transfersList := widget.NewList(
 		func() int { return len(transferItems) },
 		func() fyne.CanvasObject {
 			label := widget.NewLabel("任务")
 			bar := widget.NewProgressBar()
-			return container.NewVBox(label, bar)
+			return container.NewPadded(container.NewVBox(label, bar))
 		},
 		func(id widget.ListItemID, obj fyne.CanvasObject) {
 			if id < 0 || id >= len(transferItems) {
 				return
 			}
-			box := obj.(*fyne.Container)
+			padded := obj.(*fyne.Container)
+			box := padded.Objects[0].(*fyne.Container)
 			label := box.Objects[0].(*widget.Label)
 			bar := box.Objects[1].(*widget.ProgressBar)
 			task := transferItems[id]
@@ -312,56 +588,104 @@ func main() {
 		},
 	)
 
-	statusCard := widget.NewCard("状态", "实时连接状态和最近同步事件", container.NewVBox(
-		statusValue,
-		statusDetail,
-		statusTime,
-		deviceCount,
-		lastEvent,
-		container.NewGridWithColumns(3, connectBtn, disconnectBtn, refreshBtn),
-	))
+	filesHeader := container.NewHBox(
+		widget.NewLabelWithStyle("大文件按需队列", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+		layoutSpacer(),
+		actionFileBtn,
+		widget.NewButtonWithIcon("刷新", theme.ViewRefreshIcon(), func() { refreshDeferred(true) }),
+	)
+	transfersHeader := widget.NewLabelWithStyle("实时传输进度", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	filesAndTransfers := container.NewVSplit(
+		container.NewBorder(container.NewPadded(filesHeader), nil, nil, nil, filesList),
+		container.NewBorder(container.NewPadded(transfersHeader), nil, nil, nil, transfersList),
+	)
+	filesAndTransfers.SetOffset(0.62)
 
-	connectionCard := widget.NewCard("连接", "保存服务端和账号后启动同步", container.NewVBox(
+	// Tab 3: Connection & Diagnostics
+	discoverBtn := widget.NewButtonWithIcon("发现", theme.SearchIcon(), func() {
+		go func() {
+			urls, err := client.DiscoverServers()
+			fyne.Do(func() {
+				if err != nil {
+					dialog.ShowError(err, w)
+					return
+				}
+				sort.Strings(urls)
+				serverEntry.SetOptions(urls)
+				if strings.TrimSpace(serverEntry.Text) == "" && len(urls) > 0 {
+					serverEntry.SetText(urls[0])
+				}
+			})
+		}()
+	})
+	saveBtn := widget.NewButtonWithIcon("保存配置", theme.DocumentSaveIcon(), func() {
+		if err := saveCurrentConfig(); err != nil {
+			dialog.ShowError(err, w)
+			return
+		}
+		footerNote.SetText("✓ 配置已保存")
+	})
+	saveBtn.Importance = widget.HighImportance
+	reconnectBtn := widget.NewButtonWithIcon("保存并重连", theme.ViewRefreshIcon(), func() {
+		if err := saveCurrentConfig(); err != nil {
+			dialog.ShowError(err, w)
+			return
+		}
+		go func() {
+			client.Disconnect()
+			time.Sleep(300 * time.Millisecond)
+			client.Connect()
+		}()
+	})
+
+	settingsForm := widget.NewCard("服务端与账号", "填写 ClipCascade 服务端地址，或点右侧自动发现局域网节点", container.NewVBox(
 		container.NewBorder(nil, nil, nil, discoverBtn, serverEntry),
-		userEntry,
-		passEntry,
+		container.NewGridWithColumns(2, userEntry, passEntry),
 		container.NewGridWithColumns(3, e2eeCheck, p2pCheck, autoReconnectCheck),
 		stunEntry,
-		container.NewGridWithColumns(2, saveBtn, widget.NewButtonWithIcon("重连", theme.ViewRefreshIcon(), func() {
-			if err := saveCurrentConfig(); err != nil {
-				dialog.ShowError(err, w)
-				return
-			}
-			go func() {
-				client.Disconnect()
-				time.Sleep(300 * time.Millisecond)
-				client.Connect()
-			}()
-		})),
+		container.NewHBox(saveBtn, reconnectBtn),
 	))
-
-	diagnostics := widget.NewCard("桌面诊断", "桌面端运行环境和本地路径", container.NewVBox(
-		widget.NewLabel("剪贴板监听：已启动"),
-		widget.NewLabel("通知：系统通知通道"),
-		widget.NewLabel("配置路径："+cfg.FilePath),
-		widget.NewLabel("临时文件："+filepath.Join(os.TempDir(), "ClipCascade")),
+	diagnosticsCard := widget.NewCard("运行状态与本地路径", "", container.NewVBox(
+		statusDetail,
+		statusTime,
+		lastEvent,
+		widget.NewSeparator(),
+		widget.NewLabel("配置文件："+cfg.FilePath),
+		widget.NewLabel("临时目录："+filepath.Join(os.TempDir(), "ClipCascade")),
 	))
+	settingsPane := container.NewVScroll(container.NewPadded(container.NewVBox(settingsForm, diagnosticsCard)))
 
 	tabs := container.NewAppTabs(
 		container.NewTabItemWithIcon("剪贴板", theme.ContentCopyIcon(), historyPane),
-		container.NewTabItemWithIcon("大文件", theme.FileIcon(), filesPane),
-		container.NewTabItemWithIcon("传输", theme.UploadIcon(), transfersList),
+		container.NewTabItemWithIcon("大文件与传输", theme.FileIcon(), filesAndTransfers),
+		container.NewTabItemWithIcon("连接与设置", theme.SettingsIcon(), settingsPane),
 	)
 	tabs.SetTabLocation(container.TabLocationTop)
 
-	content := container.NewBorder(
-		container.NewVBox(title, subtitle),
-		nil, nil, nil,
-		container.NewVScroll(container.NewVBox(statusCard, connectionCard, diagnostics, widget.NewCard("", "剪贴板和大文件分开查看", tabs))),
-	)
-	w.SetContent(content)
+	if strings.TrimSpace(cfg.ServerURL) == "" || strings.TrimSpace(cfg.Username) == "" {
+		tabs.SelectIndex(2)
+	}
 
-	installTray(uiApp, w, client)
+	headerBar := container.NewPadded(container.NewBorder(
+		nil, widget.NewSeparator(), nil, nil,
+		container.NewHBox(
+			title,
+			e2eeBadge,
+			widget.NewSeparator(),
+			dotWrap,
+			statusValue,
+			deviceCount,
+			layoutSpacer(),
+			webBtn,
+			connectBtn,
+			disconnectBtn,
+			refreshBtn,
+		),
+	))
+
+	w.SetContent(container.NewBorder(headerBar, nil, nil, nil, tabs))
+
+	updateTrayStatus := installTray(uiApp, w, client)
 	w.SetCloseIntercept(func() { w.Hide() })
 
 	stop := make(chan struct{})
@@ -373,6 +697,9 @@ func main() {
 		defer refreshTicker.Stop()
 		defer deferredTicker.Stop()
 		refreshDeferred(false)
+
+		var lastHistoryKey string
+		var lastTransferCount = -1
 		for {
 			select {
 			case <-stop:
@@ -384,20 +711,31 @@ func main() {
 			case <-refreshTicker.C:
 				snap := client.Snapshot()
 				fyne.Do(func() {
+					updateTrayStatus(snap.Status)
 					statusValue.SetText(statusLabel(snap.Status))
+					statusDot.FillColor = statusColor(snap.Status)
+					statusDot.Refresh()
 					statusDetail.SetText(snap.StatusDetail)
 					if !snap.StatusAt.IsZero() {
 						statusTime.SetText("更新时间：" + snap.StatusAt.Format("15:04:05"))
 					}
 					if !snap.Devices.UpdatedAt.IsZero() {
-						deviceCount.SetText(fmt.Sprintf("在线设备：%d 台；本次复制会同步给 %d 台", snap.Devices.OnlineDevices, snap.Devices.SyncTargets))
+						deviceCount.SetText(fmt.Sprintf("· %d 台在线（同步 %d 台）", snap.Devices.OnlineDevices, snap.Devices.SyncTargets))
 					}
 					lastEvent.SetText(snap.LastEvent)
-					historyItems = snap.History
-					transferItems = snap.Transfers
-					historyList.Refresh()
-					filesList.Refresh()
-					transfersList.Refresh()
+
+					hKey := historyFingerprint(snap.History)
+					if hKey != lastHistoryKey {
+						lastHistoryKey = hKey
+						allHistory = snap.History
+						applyHistoryFilter()
+						historyList.Refresh()
+					}
+					if len(snap.Transfers) != lastTransferCount || len(snap.Transfers) > 0 {
+						lastTransferCount = len(snap.Transfers)
+						transferItems = snap.Transfers
+						transfersList.Refresh()
+					}
 					if snap.Connected {
 						connectBtn.Disable()
 						disconnectBtn.Enable()
@@ -415,10 +753,37 @@ func main() {
 	client.Shutdown()
 }
 
-func installTray(a fyne.App, w fyne.Window, client *desktopapp.Application) {
+func e2eeText(enabled bool) string {
+	if enabled {
+		return fmt.Sprintf("v%s · E2EE", Version)
+	}
+	return fmt.Sprintf("v%s · 明文", Version)
+}
+
+func historyFingerprint(items []desktopapp.HistoryItem) string {
+	if len(items) == 0 {
+		return "0"
+	}
+	return fmt.Sprintf("%d:%s:%d", len(items), items[0].ID, items[0].CreatedAt.UnixNano())
+}
+
+func statusColor(status string) color.Color {
+	switch status {
+	case "Connected ✓":
+		return color.NRGBA{R: 16, G: 185, B: 129, A: 255}
+	case "Connecting...", "Reconnecting...":
+		return color.NRGBA{R: 245, G: 158, B: 11, A: 255}
+	case "Login Failed":
+		return color.NRGBA{R: 220, G: 38, B: 38, A: 255}
+	default:
+		return color.NRGBA{R: 148, G: 163, B: 184, A: 255}
+	}
+}
+
+func installTray(a fyne.App, w fyne.Window, client *desktopapp.Application) func(string) {
 	desk, ok := a.(desktop.App)
 	if !ok {
-		return
+		return func(string) {}
 	}
 	desk.SetSystemTrayWindow(w)
 	desk.SetSystemTrayIcon(theme.ComputerIcon())
@@ -432,6 +797,7 @@ func installTray(a fyne.App, w fyne.Window, client *desktopapp.Application) {
 			a.Quit()
 		}),
 	))
+	return attachNativeHistory(a, client)
 }
 
 func layoutSpacer() fyne.CanvasObject {
@@ -456,11 +822,27 @@ func historyBody(item desktopapp.HistoryItem) string {
 	return item.Text
 }
 
-func directionLabel(direction string) string {
-	if direction == "sent" {
-		return "发送"
+func truncateSingleLine(raw string, maxRunes int) string {
+	clean := strings.Join(strings.Fields(strings.ReplaceAll(raw, "\x00", "")), " ")
+	if clean == "" {
+		return "(空白文本)"
 	}
-	return "接收"
+	runes := []rune(clean)
+	if len(runes) > maxRunes {
+		return string(runes[:maxRunes]) + "…"
+	}
+	return clean
+}
+
+func directionLabel(direction string) string {
+	switch direction {
+	case "sent":
+		return "↑ 发送"
+	case "local":
+		return "· 本机"
+	default:
+		return "↓ 接收"
+	}
 }
 
 func deferredStatus(item transfer.DeferredFileRecord) string {

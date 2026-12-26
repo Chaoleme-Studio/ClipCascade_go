@@ -124,12 +124,11 @@ ClipCascade 的定位是：以剪贴板为中心，做一个可自部署、可�
 | :---: | :---: |
 | <img src="_docs/screenshots/AndroidDesktop.jpg" height="450"> | <img src="_docs/screenshots/DesktopUI.png" height="450"> |
 
-那么这么棒的软件，它有没有带 UI 端的？
-有的兄弟，包有的。PC 端这里也有 UI 的部分，而且都附带网络自动发现。
+桌面命令行程序本身带系统托盘；macOS 和 Windows 的托盘还可以查看剪贴板历史。项目也保留原有的图形窗口版，可按需单独构建。
 
 如果要手动指定账户密码的话，可以这样
 ```
-./build/clipcascade-desktop-ui-darwin-arm64 --server http://127.0.0.1:5008 --username admin --password admin123 --save
+./build/clipcascade-desktop-darwin-arm64 --server http://127.0.0.1:5008 --username admin --password admin123 --save
 ```
 
 ## 解决什么问题
@@ -194,17 +193,14 @@ ClipCascade 的定位是：以剪贴板为中心，做一个可自部署、可�
 ./build-scripts/build.sh all
 ```
 
-`all` 会尝试构建：
-- server 全平台
-- desktop 全平台
-- desktop-ui（当前平台）
-- desktop-ui-cross（macOS UI 本机双架构；Windows/Linux UI 依赖 Docker）
+`all` 会构建服务端、Web 剪贴板、官方插件，以及 macOS、Windows、Linux 的命令行桌面端。每个平台的命令行程序本身就包含托盘，无需另一个托盘程序。原有图形版和移动端需要单独构建。
 
 说明：
-- Linux desktop 交叉编译依赖 Docker daemon（未启动会被跳过并告警）。
-- 在 macOS 主机上，即使 Docker 未启动，`desktop-ui-cross` 也会尝试产出 `clipcascade-desktop-ui-darwin-amd64` 和 `clipcascade-desktop-ui-darwin-arm64`。
-- Windows/Linux 的 Fyne UI 交叉编译依赖 Docker + `fyne-cross`，Docker 未启动时会跳过并告警。
-- iOS 打包需要 Apple 开发者证书（无证书会告警）。
+
+- macOS 桌面端需要在有 Xcode SDK 的 macOS 主机上构建，Linux 桌面端需要运行中的 Docker。
+- 如需构建原有图形版，可使用 `desktop-ui` 或 `desktop-ui-cross`；Windows 图形版可以使用 MinGW 交叉编译，或使用 Docker 和已安装的 `fyne-cross`。
+- 某个平台缺少构建环境或构建失败时，脚本会继续其他目标并最终返回失败，避免将不完整的产物误认为全部成功。
+- Debian 归档源不可达时，可通过 `DEBIAN_ARCHIVE_URL` 和 `DEBIAN_SECURITY_ARCHIVE_URL` 指定镜像；特殊 Docker DNS 环境还可用 `CLIPCASCADE_DOCKER_ADD_HOST=域名:IP` 指定地址。
 
 ### 2) 启动服务端
 
@@ -235,6 +231,12 @@ ClipCascade 的定位是：以剪贴板为中心，做一个可自部署、可�
 ```
 
 `--send-filter` 可选值：`all`(默认)、`none`、`text`、`image`（截图，不是文件）、`file`，支持逗号组合（如 `text,file`）。
+
+Windows 上使用 `clipcascade-desktop-windows-amd64.exe`，该命令行程序本身就带系统托盘。
+
+macOS 和 Windows 桌面端可以点击状态栏或系统托盘中的 ClipCascade 图标查看剪贴板历史。面板显示最近 20 条，支持搜索、鼠标悬停预览、方向键选择和回车复制；Connect、Disconnect 和 Quit 也在面板中。图形版原有窗口可从托盘菜单打开。
+
+桌面历史保存在本机，默认保留最近 50 条。运行期间即使未连接服务器，本机复制的内容也会记录。新记录保留完整文本和图片，旧版只保存过摘要的文本仍显示为摘要。文件记录显示文件信息，接收的文件按原有文件传输流程使用。
 
 日志体积口径说明（客户端 vs 服务端）：
 

@@ -309,6 +309,48 @@ func (m *Manager) Paste(payload string, payloadType string, filename string) {
 	}
 }
 
+// CopyHistory restores local content without treating it as a new remote update.
+func (m *Manager) CopyHistory(data []byte, payloadType string) error {
+	if len(data) == 0 {
+		return fmt.Errorf("clipboard history content is empty")
+	}
+	payload := string(data)
+	if payloadType == constants.TypeImage {
+		payload = base64.StdEncoding.EncodeToString(data)
+	} else if payloadType != constants.TypeText {
+		return fmt.Errorf("clipboard history type %q cannot be copied", payloadType)
+	}
+
+	m.clipboardMu.Lock()
+	defer m.clipboardMu.Unlock()
+	m.mu.Lock()
+	previousHash := m.lastHash
+	m.lastHash = contentHash(payload, payloadType)
+	m.mu.Unlock()
+
+	var err error
+	if payloadType == constants.TypeText {
+		if runtime.GOOS == "windows" {
+			_, err = clipboard.Write(context.Background(), clipboard.FmtText, data)
+		} else {
+			err = setPlatformText(payload)
+		}
+	} else {
+		err = setPlatformImage(data)
+	}
+	if err != nil {
+		m.mu.Lock()
+		m.lastHash = previousHash
+		m.mu.Unlock()
+		return err
+	}
+	m.ignoreCurrentChangeCount()
+	if payloadType == constants.TypeImage && runtime.GOOS == "darwin" {
+		m.rememberCurrentImageHash()
+	}
+	return nil
+}
+
 func contentHash(payload string, payloadType string) uint64 {
 	if payloadType == constants.TypeFileStub {
 		if hash, ok := fileStubContentHash(payload); ok {

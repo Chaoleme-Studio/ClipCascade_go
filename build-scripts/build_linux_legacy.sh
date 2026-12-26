@@ -22,6 +22,7 @@
 #   VERSION               注入 main.Version 的版本号，默认 dev
 #   GO_TOOLCHAIN_VERSION  Go 工具链版本，默认 1.25.0
 #   OUT                   覆盖产物路径
+#   DEBIAN_ARCHIVE_URL / DEBIAN_SECURITY_ARCHIVE_URL  可选的 Debian 归档镜像
 set -euo pipefail
 
 TARGET="${1:-desktop}"
@@ -73,17 +74,19 @@ esac
 OUT="${OUT:-$DEFAULT_OUT}"
 
 # ─── buster 已 EOL，官方源下线，切到 archive.debian.org ───
-echo "deb http://archive.debian.org/debian buster main" > /etc/apt/sources.list
-echo "deb http://archive.debian.org/debian-security buster/updates main" >> /etc/apt/sources.list
+echo "deb ${DEBIAN_ARCHIVE_URL:-http://archive.debian.org/debian} buster main" > /etc/apt/sources.list
+echo "deb ${DEBIAN_SECURITY_ARCHIVE_URL:-http://archive.debian.org/debian-security} buster/updates main" >> /etc/apt/sources.list
 echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99archive
 
-apt-get update
+apt-get -o Acquire::Retries=3 update
 # shellcheck disable=SC2086
-apt-get install -y --no-install-recommends \
+apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
     build-essential binutils pkg-config ca-certificates curl xz-utils $DEPS
 
 # ─── Go 官方 linux 工具链是纯静态链接的（无 ld.so interp），可直接跑在 glibc 2.28 上 ───
-curl -fsSL "https://go.dev/dl/go${GO_TOOLCHAIN_VERSION}.linux-amd64.tar.gz" | tar -C /usr/local -xz
+if [ ! -x /usr/local/go/bin/go ] || ! /usr/local/go/bin/go version | grep -Fq "go version go${GO_TOOLCHAIN_VERSION} "; then
+    curl --retry 3 -fsSL "https://go.dev/dl/go${GO_TOOLCHAIN_VERSION}.linux-amd64.tar.gz" | tar -C /usr/local -xz
+fi
 export PATH="/usr/local/go/bin:$PATH"
 export GOTOOLCHAIN=local
 go version

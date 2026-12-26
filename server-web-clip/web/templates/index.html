@@ -1,125 +1,414 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-    <title>Go Clipboard</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ClipCascade Web — 局域网剪贴板</title>
+    <script>
+        (function(){var t=localStorage.getItem('cc:theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t;})();
+    </script>
     <style>
-        .copy-text { cursor: pointer; white-space: pre-wrap; word-break: break-all; }
-        #toast { position: fixed; bottom: 20px; right: 20px; background: #333; color: white; padding: 10px 20px; border-radius: 5px; display: none; z-index: 1000; }
-        #toast.show { display: block; animation: fadeInOut 2s ease-in-out; }
-        @keyframes fadeInOut { 0% { opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+        :root {
+            --bg: #f6f8fb; --surface: #ffffff; --surface-2: #f1f5f9;
+            --border: rgba(15, 23, 42, 0.09); --border-strong: rgba(15, 23, 42, 0.16);
+            --ink: #0f172a; --ink-2: #475569; --ink-3: #64748b;
+            --accent: #2563eb; --accent-hover: #1d4ed8; --accent-soft: rgba(37, 99, 235, 0.10);
+            --green: #059669; --green-soft: rgba(5, 150, 105, 0.12);
+            --red: #dc2626; --shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+            --ease: cubic-bezier(0.23, 1, 0.32, 1); color-scheme: light;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root:not([data-theme="light"]) {
+                --bg: #0b101b; --surface: #111827; --surface-2: #182235;
+                --border: rgba(148, 163, 184, 0.14); --border-strong: rgba(148, 163, 184, 0.24);
+                --ink: #f1f5f9; --ink-2: #94a3b8; --ink-3: #64748b;
+                --accent: #60a5fa; --accent-hover: #3b82f6; --accent-soft: rgba(96, 165, 250, 0.14);
+                --green: #34d399; --green-soft: rgba(52, 211, 153, 0.14);
+                --red: #f87171; --shadow: 0 1px 2px rgba(0, 0, 0, 0.3); color-scheme: dark;
+            }
+        }
+        :root[data-theme="dark"] {
+            --bg: #0b101b; --surface: #111827; --surface-2: #182235;
+            --border: rgba(148, 163, 184, 0.14); --border-strong: rgba(148, 163, 184, 0.24);
+            --ink: #f1f5f9; --ink-2: #94a3b8; --ink-3: #64748b;
+            --accent: #60a5fa; --accent-hover: #3b82f6; --accent-soft: rgba(96, 165, 250, 0.14);
+            --green: #34d399; --green-soft: rgba(52, 211, 153, 0.14);
+            --red: #f87171; --shadow: 0 1px 2px rgba(0, 0, 0, 0.3); color-scheme: dark;
+        }
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            min-height: 100vh; background: var(--bg); color: var(--ink);
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+            font-size: 14px; line-height: 1.55; -webkit-font-smoothing: antialiased;
+        }
+        a { color: inherit; text-decoration: none; }
+        button, input, textarea { font: inherit; color: inherit; }
+
+        .topbar {
+            position: sticky; top: 0; z-index: 20;
+            background: color-mix(in srgb, var(--surface) 88%, transparent);
+            backdrop-filter: blur(12px); border-bottom: 1px solid var(--border);
+        }
+        .topbar-inner {
+            max-width: 1120px; margin: 0 auto; padding: 0 20px; height: 56px;
+            display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        }
+        .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; letter-spacing: -0.015em; }
+        .brand-mark {
+            width: 32px; height: 32px; border-radius: 9px; background: var(--accent); color: #fff;
+            display: inline-flex; align-items: center; justify-content: center;
+        }
+        .nav { display: inline-flex; align-items: center; gap: 8px; }
+        .pill {
+            display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+            font-size: 12px; font-weight: 600; background: var(--green-soft); color: var(--green);
+        }
+        .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+        .btn {
+            display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+            height: 36px; padding: 0 14px; border-radius: 9px;
+            border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink);
+            font-size: 13px; font-weight: 600; cursor: pointer;
+            transition: transform 150ms var(--ease), background-color 150ms var(--ease);
+        }
+        .btn:active:not(:disabled) { transform: scale(0.97); }
+        .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+        .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+        .btn-icon { width: 34px; height: 34px; padding: 0; }
+        @media (hover: hover) and (pointer: fine) {
+            .btn:hover:not(:disabled) { background: var(--surface-2); }
+            .btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+        }
+
+        .layout {
+            max-width: 1120px; margin: 0 auto; padding: 24px 20px 56px;
+            display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 20px; align-items: start;
+        }
+        .col-sticky { position: sticky; top: 76px; display: flex; flex-direction: column; gap: 16px; }
+        .col-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+        .card {
+            background: var(--surface); border: 1px solid var(--border);
+            border-radius: 14px; padding: 18px; box-shadow: var(--shadow);
+        }
+        .card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 8px; }
+        .card-title { font-size: 14.5px; font-weight: 700; letter-spacing: -0.01em; }
+        .muted { font-size: 12px; color: var(--ink-3); }
+
+        .input, .textarea {
+            width: 100%; background: var(--bg); border: 1px solid var(--border-strong);
+            border-radius: 9px; padding: 9px 12px; font-size: 13.5px; outline: none;
+            transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
+        }
+        .textarea { resize: vertical; min-height: 112px; line-height: 1.55; }
+        .input:focus, .textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+        .stack { display: flex; flex-direction: column; gap: 10px; }
+        .row-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+        /* Dropzone */
+        .dropzone {
+            display: block; width: 100%;
+            border: 1.5px dashed var(--border-strong); border-radius: 11px; background: var(--bg);
+            padding: 18px 14px; text-align: center; cursor: pointer;
+            transition: border-color 150ms var(--ease), background-color 150ms var(--ease);
+        }
+        .dropzone.dragover { border-color: var(--accent); background: var(--accent-soft); }
+        .dropzone input[type="file"] { display: none; }
+        .drop-title { font-size: 13px; font-weight: 600; color: var(--ink); }
+        .drop-sub { font-size: 12px; color: var(--ink-3); margin-top: 3px; }
+        .selected-file {
+            margin-top: 8px; font-size: 12px; color: var(--accent); font-weight: 600;
+            word-break: break-all; display: none;
+        }
+        .progress-wrap { display: none; margin-top: 10px; }
+        .progress-wrap.active { display: block; }
+        .progress-track { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin: 6px 0 4px; }
+        .progress-bar { height: 100%; width: 0%; background: var(--accent); transition: width 120ms linear; }
+
+        /* Files Grid */
+        .files-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+        .file-chip {
+            display: flex; align-items: center; gap: 8px; padding: 9px 11px; border-radius: 10px;
+            background: var(--bg); border: 1px solid var(--border); min-width: 0;
+            transition: border-color 150ms var(--ease);
+        }
+        .file-chip a.file-name {
+            flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+            font-size: 13px; font-weight: 500; color: var(--ink);
+        }
+        .file-dl {
+            flex-shrink: 0; width: 26px; height: 26px; border-radius: 7px;
+            display: inline-flex; align-items: center; justify-content: center;
+            color: var(--ink-2); background: var(--surface); border: 1px solid var(--border);
+        }
+        @media (hover: hover) and (pointer: fine) {
+            .file-chip:hover { border-color: var(--accent); }
+            .file-dl:hover { color: var(--accent); border-color: var(--accent); }
+        }
+
+        /* Messages */
+        .msg-list { display: flex; flex-direction: column; gap: 10px; }
+        .msg-card {
+            background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+            padding: 14px 16px; cursor: pointer; position: relative;
+            transition: border-color 150ms var(--ease), transform 150ms var(--ease);
+        }
+        .msg-card:active { transform: scale(0.992); }
+        @media (hover: hover) and (pointer: fine) {
+            .msg-card:hover { border-color: var(--accent); }
+            .msg-card:hover .copy-hint { opacity: 1; }
+        }
+        .msg-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+        .msg-author { font-size: 12.5px; font-weight: 700; color: var(--accent); }
+        .msg-time { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+        .copy-hint {
+            font-size: 11.5px; font-weight: 600; color: var(--accent); background: var(--accent-soft);
+            padding: 2px 8px; border-radius: 999px; opacity: 0.72; transition: opacity 150ms var(--ease);
+        }
+        .copy-text {
+            white-space: pre-wrap; word-break: break-word; font-size: 13.5px; color: var(--ink);
+            max-height: 220px; overflow-y: auto; line-height: 1.6;
+        }
+        .empty { text-align: center; padding: 36px 16px; color: var(--ink-3); font-size: 13px; }
+
+        .pager { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 6px; }
+        .pager-cur { font-size: 12.5px; font-weight: 600; color: var(--ink-2); padding: 0 8px; font-variant-numeric: tabular-nums; }
+
+        #toast {
+            position: fixed; right: 20px; bottom: 20px; z-index: 60;
+            background: var(--ink); color: var(--surface); padding: 10px 15px; border-radius: 10px;
+            font-size: 13px; font-weight: 600; opacity: 0; transform: translateY(8px);
+            pointer-events: none; transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+        }
+        #toast.show { opacity: 1; transform: translateY(0); }
+
+        @media (max-width: 860px) {
+            .layout { grid-template-columns: 1fr; padding: 16px 14px 44px; }
+            .col-sticky { position: static; }
+            .pill { display: none; }
+        }
     </style>
 </head>
-<body class="bg-gray-100 min-h-screen">
-    <div class="max-w-4xl mx-auto p-4">
-        <header class="text-center py-8">
-            <h1 class="text-4xl font-bold text-green-600"><a href="/">剪贴板 (Go)</a></h1>
-            <p class="text-gray-500 mt-2">跨设备传输 & 文件共享</p>
-        </header>
-
-        <div class="space-y-8">
-            <!-- Form -->
-            <div class="bg-white p-6 rounded-lg shadow-sm">
-                <form action="/" method="POST" class="space-y-4">
-                    <input type="hidden" name="csrf_token" value="{{.csrfToken}}">
-                    <div>
-                        <input type="text" name="name" placeholder="你的名字 (可选)"
-                            class="w-full p-2 border border-gray-300 rounded focus:border-green-500 outline-none">
-                    </div>
-                    <div>
-                        <textarea name="body" rows="3" placeholder="写点什么..." required
-                            class="w-full p-2 border border-gray-300 rounded focus:border-green-500 outline-none"></textarea>
-                    </div>
-                    <button type="submit"
-                        class="w-full bg-green-500 text-white font-bold py-2 rounded hover:bg-green-600 transition">提交</button>
-                </form>
+<body>
+    <header class="topbar">
+        <div class="topbar-inner">
+            <a href="/" class="brand">
+                <span class="brand-mark" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+                </span>
+                <span>ClipCascade Web</span>
+            </a>
+            <div class="nav">
+                <span class="pill"><i class="dot"></i>局域网即开即传</span>
+                <a href="/manage" class="btn">管理</a>
+                <button type="button" class="btn btn-icon" id="theme-toggle" title="切换明暗主题" aria-label="切换明暗主题">◐</button>
             </div>
+        </div>
+    </header>
 
-            <!-- Files Section -->
-            <div class="bg-white p-6 rounded-lg shadow-sm">
-                <h2 class="text-xl font-bold mb-4 text-gray-700">文件传输</h2>
-                <div class="flex items-center space-x-2 mb-3">
-                    <input type="file" id="upload-file" required
-                        class="flex-1 text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-semibold file:bg-green-50 file:text-green-700 hover:file:bg-green-100">
-                    <button id="upload-btn" onclick="startUpload()" class="bg-gray-800 text-white px-4 py-2 rounded text-sm hover:bg-gray-700 shrink-0">上传</button>
+    <main class="layout">
+        <!-- Left Action Column -->
+        <aside class="col-sticky">
+            <section class="card">
+                <div class="card-head">
+                    <h2 class="card-title">发送文本</h2>
+                    <span class="muted">⌘ / Ctrl + Enter</span>
                 </div>
-                <div id="upload-progress-wrap" class="hidden mb-3">
-                    <div class="flex justify-between text-xs text-gray-500 mb-1">
-                        <span id="upload-filename"></span>
-                        <span id="upload-percent">0%</span>
-                    </div>
-                    <div class="w-full bg-gray-200 rounded-full h-2">
-                        <div id="upload-bar" class="bg-green-500 h-2 rounded-full transition-all duration-100" style="width:0%"></div>
-                    </div>
-                    <p id="upload-status" class="text-xs text-gray-400 mt-1"></p>
+                <form id="text-form" action="/" method="POST" class="stack">
+                    <input type="hidden" name="csrf_token" value="{{.csrfToken}}">
+                    <input class="input" type="text" id="sender-name" name="name" placeholder="设备 / 昵称（可选，自动记住）">
+                    <textarea class="textarea" id="msg-body" name="body" required placeholder="粘贴文字、链接或代码，点击发送即可在所有设备查看..."></textarea>
+                    <button type="submit" class="btn btn-primary" style="width:100%">发送到剪贴板</button>
+                </form>
+            </section>
+
+            <section class="card">
+                <div class="card-head">
+                    <h2 class="card-title">文件快传</h2>
+                    <span class="muted">拖拽或选择</span>
                 </div>
-                <div class="grid grid-cols-2 md:grid-cols-3 gap-2">
+                <label class="dropzone" id="dropzone">
+                    <input type="file" id="upload-file">
+                    <div class="drop-title">点击选择文件、拖放，或直接 ⌘V / Ctrl+V 粘贴截图</div>
+                    <div class="drop-sub">自动保存至本地上传目录，局域网极速下载</div>
+                    <div class="selected-file" id="selected-file"></div>
+                </label>
+                <div id="upload-progress-wrap" class="progress-wrap">
+                    <div class="row-between muted">
+                        <span id="upload-filename" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+                        <span id="upload-percent" style="font-variant-numeric:tabular-nums">0%</span>
+                    </div>
+                    <div class="progress-track"><div id="upload-bar" class="progress-bar"></div></div>
+                    <p id="upload-status" class="muted"></p>
+                </div>
+                <button type="button" id="upload-btn" onclick="startUpload()" class="btn" style="width:100%;margin-top:10px">上传文件</button>
+            </section>
+        </aside>
+
+        <!-- Right Content Stream -->
+        <section class="col-main">
+            {{if .fileNames}}
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="card-title">共享文件</h2>
+                    <span class="muted">{{len .fileNames}} 个文件</span>
+                </div>
+                <div class="files-grid">
                     {{range .fileNames}}
-                    <div class="flex items-center bg-gray-50 rounded border border-gray-200 hover:bg-gray-100 px-2 py-2 gap-1">
-                        <a href="/uploads/{{.}}" target="_blank"
-                            class="flex-1 text-sm text-blue-600 truncate min-w-0">{{.}}</a>
-                        <a href="/uploads/{{.}}" download="{{.}}"
-                            class="shrink-0 text-gray-400 hover:text-gray-700" title="下载">
-                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 3v12"/>
-                            </svg>
+                    <div class="file-chip">
+                        <a href="/uploads/{{.}}" target="_blank" class="file-name" title="{{.}}">{{.}}</a>
+                        <a href="/uploads/{{.}}" download="{{.}}" class="file-dl" title="下载 {{.}}" aria-label="下载 {{.}}">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                         </a>
                     </div>
                     {{end}}
                 </div>
             </div>
+            {{end}}
 
-            <!-- Messages -->
-            <div class="space-y-4">
-                <h5 class="font-bold text-gray-600">{{.total}} 条信息</h5>
-                <div class="space-y-2">
-                    {{range .messages}}
-                    <div class="bg-white p-4 rounded shadow-sm border-l-4 border-green-500">
-                        <div class="flex justify-between items-start mb-2">
-                            <span class="font-bold text-green-700">{{.Name}}</span>
-                            <span class="text-xs text-gray-400">{{.Timestamp.Format "2006-01-02 15:04:05"}}</span>
-                        </div>
-                        <div class="copy-text text-gray-800 max-h-40 overflow-y-auto" onclick="copyToClipboard(this.textContent)">{{.Body}}</div>
+            <div>
+                <div class="row-between" style="margin-bottom:10px;padding:0 2px;flex-wrap:wrap">
+                    <h2 class="card-title">剪贴板记录 <span class="muted" style="font-weight:500;margin-left:6px">{{.total}} 条 · 点击卡片即复制</span></h2>
+                    <div style="display:flex;align-items:center;gap:8px">
+                        <input class="input" id="clip-search" type="search" placeholder="筛选消息与文件…" style="width:190px;height:32px;padding:0 10px;font-size:12.5px" oninput="filterWebClip()">
+                        <button type="button" class="btn" style="height:32px;padding:0 11px;font-size:12.5px" onclick="location.reload()">刷新</button>
                     </div>
-                    {{end}}
                 </div>
 
-                <!-- Pagination -->
-                {{if gt .totalPages 1}}
-                <div class="flex justify-center space-x-2 py-4">
-                    {{if gt .page 1}}
-                    <a href="/?page={{sub .page 1}}"
-                        class="px-3 py-1 bg-white border border-gray-300 rounded hover:bg-gray-50 text-sm">上一页</a>
-                    {{end}}
-                    <span class="px-3 py-1 bg-green-500 text-white rounded text-sm">{{.page}} / {{.totalPages}}</span>
-                    {{if lt .page .totalPages}}
-                    <a href="/?page={{add .page 1}}"
-                        class="px-3 py-1 bg-white border border-gray-300 rounded hover:bg-gray-50 text-sm">下一页</a>
+                {{if .messages}}
+                <div class="msg-list">
+                    {{range .messages}}
+                    <article class="msg-card" onclick="copyCard(this)">
+                        <div class="msg-meta">
+                            <span class="msg-author">{{if .Name}}{{.Name}}{{else}}匿名设备{{end}}</span>
+                            <div style="display:flex;align-items:center;gap:8px">
+                                <span class="msg-time">{{.Timestamp.Format "2006-01-02 15:04:05"}}</span>
+                                <span class="copy-hint">复制</span>
+                            </div>
+                        </div>
+                        <div class="copy-text">{{.Body}}</div>
+                    </article>
                     {{end}}
                 </div>
+                {{else}}
+                <div class="card empty">暂无剪贴板消息，在左侧输入内容即可开始跨设备互传。</div>
+                {{end}}
+
+                {{if gt .totalPages 1}}
+                <nav class="pager" aria-label="分页">
+                    {{if gt .page 1}}
+                    <a href="/?page={{sub .page 1}}" class="btn">上一页</a>
+                    {{end}}
+                    <span class="pager-cur">{{.page}} / {{.totalPages}}</span>
+                    {{if lt .page .totalPages}}
+                    <a href="/?page={{add .page 1}}" class="btn">下一页</a>
+                    {{end}}
+                </nav>
                 {{end}}
             </div>
-        </div>
+        </section>
+    </main>
 
-        <footer class="text-center mt-12 py-8 border-t border-gray-200">
-            <div class="flex justify-center space-x-4 text-sm text-gray-500">
-                <a href="/" class="hover:text-green-600">首页</a>
-                <span>|</span>
-                <a href="/manage" class="hover:text-green-600">管理</a>
-            </div>
-            <p class="mt-4 text-xs text-gray-400">&copy; 2026 Powered by Fiber & Gorm</p>
-        </footer>
-    </div>
-
-    <div id="toast">已复制到剪贴板！</div>
+    <div id="toast" role="status" aria-live="polite">已复制到剪贴板</div>
 
     <script>
+        (function initUI() {
+            const themeBtn = document.getElementById('theme-toggle');
+            if (themeBtn) {
+                themeBtn.addEventListener('click', () => {
+                    const cur = document.documentElement.dataset.theme;
+                    const sysDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+                    const next = (cur ? cur === 'dark' : sysDark) ? 'light' : 'dark';
+                    document.documentElement.dataset.theme = next;
+                    localStorage.setItem('cc:theme', next);
+                });
+            }
+
+            const nameInput = document.getElementById('sender-name');
+            const savedName = localStorage.getItem('cc:webclip-name');
+            if (savedName && nameInput) nameInput.value = savedName;
+            document.getElementById('text-form').addEventListener('submit', () => {
+                if (nameInput && nameInput.value.trim()) {
+                    localStorage.setItem('cc:webclip-name', nameInput.value.trim());
+                }
+            });
+
+            document.getElementById('msg-body').addEventListener('keydown', (e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                    e.preventDefault();
+                    document.getElementById('text-form').requestSubmit();
+                }
+            });
+
+            const dropzone = document.getElementById('dropzone');
+            const fileInput = document.getElementById('upload-file');
+            const selectedEl = document.getElementById('selected-file');
+            const showSelected = (file) => {
+                if (!file) return;
+                selectedEl.textContent = `${file.name} (${formatBytes(file.size)})`;
+                selectedEl.style.display = 'block';
+            };
+            fileInput.addEventListener('change', () => showSelected(fileInput.files[0]));
+            ['dragenter', 'dragover'].forEach(ev => dropzone.addEventListener(ev, e => {
+                e.preventDefault(); dropzone.classList.add('dragover');
+            }));
+            ['dragleave', 'drop'].forEach(ev => dropzone.addEventListener(ev, e => {
+                e.preventDefault(); dropzone.classList.remove('dragover');
+            }));
+            dropzone.addEventListener('drop', (e) => {
+                const file = e.dataTransfer?.files?.[0];
+                if (!file) return;
+                const dt = new DataTransfer();
+                dt.items.add(file);
+                fileInput.files = dt.files;
+                showSelected(file);
+            });
+
+            // Global paste screenshot -> select and immediately offer/start upload!
+            document.addEventListener('paste', (e) => {
+                const items = e.clipboardData?.items;
+                if (!items) return;
+                for (const item of items) {
+                    if (item.kind === 'file') {
+                        const raw = item.getAsFile();
+                        if (!raw) continue;
+                        const ext = raw.type.includes('png') ? 'png' : (raw.type.includes('jpeg') ? 'jpg' : 'bin');
+                        const named = raw.name && raw.name !== 'image.png' ? raw : new File([raw], `screenshot-${Date.now()}.${ext}`, { type: raw.type || 'image/png' });
+                        const dt = new DataTransfer();
+                        dt.items.add(named);
+                        fileInput.files = dt.files;
+                        showSelected(named);
+                        showToast('已捕获粘贴文件，点击「上传文件」即可分享');
+                        break;
+                    }
+                }
+            });
+        })();
+
+        function filterWebClip() {
+            const q = (document.getElementById('clip-search')?.value || '').trim().toLowerCase();
+            document.querySelectorAll('.msg-card').forEach(card => {
+                card.style.display = !q || card.textContent.toLowerCase().includes(q) ? '' : 'none';
+            });
+            document.querySelectorAll('.file-chip').forEach(chip => {
+                chip.style.display = !q || chip.textContent.toLowerCase().includes(q) ? '' : 'none';
+            });
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.classList.add('show');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toast.classList.remove('show'), 2000);
+        }
+
         function startUpload() {
             const fileInput = document.getElementById('upload-file');
             const file = fileInput.files[0];
-            if (!file) { alert('请先选择文件'); return; }
+            if (!file) { showToast('请先选择或拖入文件'); return; }
 
             const wrap = document.getElementById('upload-progress-wrap');
             const bar = document.getElementById('upload-bar');
@@ -128,7 +417,7 @@
             const btn = document.getElementById('upload-btn');
 
             document.getElementById('upload-filename').textContent = file.name;
-            wrap.classList.remove('hidden');
+            wrap.classList.add('active');
             btn.disabled = true;
             btn.textContent = '上传中...';
 
@@ -137,7 +426,7 @@
             formData.append('file', file);
 
             const xhr = new XMLHttpRequest();
-            xhr.upload.addEventListener('progress', function(e) {
+            xhr.upload.addEventListener('progress', (e) => {
                 if (e.lengthComputable) {
                     const pct = Math.round(e.loaded / e.total * 100);
                     bar.style.width = pct + '%';
@@ -145,22 +434,22 @@
                     status.textContent = formatBytes(e.loaded) + ' / ' + formatBytes(e.total);
                 }
             });
-            xhr.addEventListener('load', function() {
-                if (xhr.status === 200 || xhr.status === 302 || (xhr.status >= 200 && xhr.status < 400)) {
+            xhr.addEventListener('load', () => {
+                if (xhr.status >= 200 && xhr.status < 400) {
                     bar.style.width = '100%';
                     percent.textContent = '100%';
-                    status.textContent = '上传成功，刷新中...';
-                    setTimeout(() => location.reload(), 500);
+                    status.textContent = '上传成功，正在刷新...';
+                    setTimeout(() => location.reload(), 400);
                 } else {
                     status.textContent = '上传失败：' + xhr.responseText;
                     btn.disabled = false;
-                    btn.textContent = '上传';
+                    btn.textContent = '上传文件';
                 }
             });
-            xhr.addEventListener('error', function() {
+            xhr.addEventListener('error', () => {
                 status.textContent = '网络错误，上传失败';
                 btn.disabled = false;
-                btn.textContent = '上传';
+                btn.textContent = '上传文件';
             });
             xhr.open('POST', '/upload');
             xhr.send(formData);
@@ -172,25 +461,30 @@
             return (bytes / 1024 / 1024).toFixed(1) + ' MB';
         }
 
-        function copyToClipboard(text) {
-            const showToast = () => {
-                const toast = document.getElementById('toast');
-                toast.classList.add('show');
-                setTimeout(() => toast.classList.remove('show'), 2000);
-            };
-            if (navigator.clipboard && window.isSecureContext) {
-                navigator.clipboard.writeText(text).then(showToast);
-            } else {
-                const ta = document.createElement('textarea');
-                ta.value = text;
-                ta.style.position = 'fixed';
-                ta.style.opacity = '0';
-                document.body.appendChild(ta);
-                ta.select();
-                document.execCommand('copy');
-                document.body.removeChild(ta);
-                showToast();
+        function copyCard(card) {
+            const text = card.querySelector('.copy-text')?.textContent || '';
+            copyToClipboard(text);
+            const hint = card.querySelector('.copy-hint');
+            if (hint) {
+                hint.textContent = '✓ 已复制';
+                setTimeout(() => { hint.textContent = '复制'; }, 1400);
             }
+        }
+
+        function copyToClipboard(text) {
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(text).then(() => showToast('已复制到剪贴板'));
+                return;
+            }
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast('已复制到剪贴板');
         }
     </script>
 </body>

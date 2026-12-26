@@ -1,0 +1,4 @@
+// Regenerate from this directory with:
+// x86_64-w64-mingw32-windres -i app.rc -O coff -o ../rsrc_windows_amd64.syso
+LANGUAGE 0, 0
+1 24 "app.manifest"

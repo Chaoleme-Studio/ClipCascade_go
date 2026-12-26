@@ -172,15 +172,15 @@ class MainActivity : Activity() {
 
         val titleText = TextView(this).apply {
             text = "ClipCascade"
-            textSize = 30f
+            textSize = 26f
             setTextColor(color(R.color.cc_text_primary))
             typeface = android.graphics.Typeface.DEFAULT_BOLD
         }
         val subtitleText = TextView(this).apply {
-            text = "跨设备剪贴板同步 · v${appVersionName(this@MainActivity)}"
-            textSize = 15f
+            text = "端到端加密 · 跨设备剪贴板同步 · v${appVersionName(this@MainActivity)}"
+            textSize = 13.5f
             setTextColor(color(R.color.cc_text_secondary))
-            setPadding(0, dp(4), 0, dp(18))
+            setPadding(0, dp(3), 0, dp(16))
         }
 
         serverAddressInput = EditText(this).apply {
@@ -188,13 +188,13 @@ class MainActivity : Activity() {
             setText(normalizeServerUrl(prefs.getString("ServerURL", "") ?: ""))
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setTextColor(color(R.color.cc_text_primary))
-            setHintTextColor(color(R.color.cc_text_secondary))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            styleInputField(this)
+            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
         }
         discoverButton = MaterialButton(this).apply {
             text = "发现"
-            minWidth = dp(72)
+            minWidth = dp(68)
+            styleTonalButton(this)
             setOnClickListener {
                 if (synchronized(discoveredServers) { discoveredServers.isNotEmpty() }) {
                     showDiscoveredServersMenu(this, serverAddressInput)
@@ -215,33 +215,35 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(serverAddressInput)
-            addView(discoverButton)
+            addView(discoverButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply {
+                marginStart = dp(8)
+            })
         }
 
         val userInput = EditText(this).apply {
             hint = "用户名"
             setText(prefs.getString("Username", "") ?: "")
             setSingleLine(true)
-            setTextColor(color(R.color.cc_text_primary))
-            setHintTextColor(color(R.color.cc_text_secondary))
+            styleInputField(this)
         }
         val passInput = EditText(this).apply {
             hint = "密码"
             setText(prefs.getString("Password", "") ?: "")
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setTextColor(color(R.color.cc_text_primary))
-            setHintTextColor(color(R.color.cc_text_secondary))
+            styleInputField(this)
         }
         val e2eeCheck = CheckBox(this).apply {
-            text = "启用端到端加密"
+            text = "启用端到端加密 (E2EE)"
             isChecked = prefs.getBoolean("E2EE", true)
+            textSize = 13.5f
             setTextColor(color(R.color.cc_text_primary))
-            buttonTintList = android.content.res.ColorStateList.valueOf(color(R.color.cc_primary))
+            buttonTintList = ColorStateList.valueOf(color(R.color.cc_primary))
         }
 
         val btnSaveCfg = MaterialButton(this).apply {
             text = "保存配置"
+            styleTonalButton(this)
             setOnClickListener {
                 saveConfig(prefs, serverAddressInput, userInput, passInput, e2eeCheck)
                 Toast.makeText(this@MainActivity, "配置已保存", Toast.LENGTH_SHORT).show()
@@ -250,6 +252,7 @@ class MainActivity : Activity() {
 
         val btnStartSvc = MaterialButton(this).apply {
             text = "重连同步服务"
+            stylePrimaryButton(this)
             setOnClickListener {
                 saveConfig(prefs, serverAddressInput, userInput, passInput, e2eeCheck)
                 restartCoreService()
@@ -293,7 +296,8 @@ class MainActivity : Activity() {
 
         val btnRefreshHistory = MaterialButton(this).apply {
             text = "刷新"
-            minWidth = dp(64)
+            minWidth = dp(58)
+            styleTonalButton(this)
             setOnClickListener {
                 if (activeHistoryTab == HistoryTab.FILES) {
                     refreshDeferredFiles()
@@ -305,7 +309,8 @@ class MainActivity : Activity() {
         }
         val btnClearHistory = MaterialButton(this).apply {
             text = "清空"
-            minWidth = dp(64)
+            minWidth = dp(58)
+            styleTonalButton(this)
             setOnClickListener {
                 if (activeHistoryTab == HistoryTab.CLIPBOARD) {
                     ClipboardHistoryStore.clear(this@MainActivity)
@@ -318,37 +323,44 @@ class MainActivity : Activity() {
 
         clipboardTabButton = MaterialButton(this).apply {
             text = "剪贴板"
+            cornerRadius = dp(8)
+            insetTop = 0
+            insetBottom = 0
+            elevation = 0f
             setOnClickListener { setHistoryTab(HistoryTab.CLIPBOARD) }
         }
         filesTabButton = MaterialButton(this).apply {
             text = "大文件"
+            cornerRadius = dp(8)
+            insetTop = 0
+            insetBottom = 0
+            elevation = 0f
             setOnClickListener { setHistoryTab(HistoryTab.FILES) }
         }
         val historyActionHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(TextView(this@MainActivity).apply {
-                text = "历史记录"
-                textSize = 18f
+                text = "同步历史"
+                textSize = 17f
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 setTextColor(color(R.color.cc_text_primary))
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(btnRefreshHistory, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)))
-            addView(btnClearHistory, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            addView(btnRefreshHistory, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+            addView(btnClearHistory, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply {
                 marginStart = dp(8)
-                height = dp(40)
             })
         }
         val historyTabRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
+                cornerRadius = dp(10).toFloat()
                 setColor(color(R.color.cc_surface_variant))
             }
             setPadding(dp(4), dp(4), dp(4), dp(4))
-            addView(clipboardTabButton, LinearLayout.LayoutParams(0, dp(40), 1f))
-            addView(filesTabButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+            addView(clipboardTabButton, LinearLayout.LayoutParams(0, dp(36), 1f))
+            addView(filesTabButton, LinearLayout.LayoutParams(0, dp(36), 1f).apply {
                 marginStart = dp(4)
             })
         }
@@ -362,37 +374,38 @@ class MainActivity : Activity() {
 
         layout.addView(titleText)
         layout.addView(subtitleText)
-        layout.addView(card("状态", "实时连接状态和最近同步事件").apply {
+        layout.addView(card("实时状态", "连接节点与最近一次同步动态").apply {
             addView(statusValueText)
             addView(statusDetailText)
             addView(statusTimeText)
             addView(deviceCountText)
             addView(lastEventText)
         }, blockParams())
-        layout.addView(card("连接", "填写服务端和账号，启动后通知栏会显示同步状态").apply {
-            addView(serverRow)
-            addView(discoveryStatusText, blockParams(top = 4))
-            addView(userInput, blockParams(top = 10))
-            addView(passInput, blockParams(top = 10))
-            addView(e2eeCheck, blockParams(top = 8))
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(btnSaveCfg, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(btnStartSvc, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginStart = dp(10)
-                })
-            }, blockParams(top = 12))
-        }, blockParams())
-        layout.addView(card("权限", "Android 对后台剪贴板限制很强，这三项决定稳定性").apply {
-            addView(overlayPermissionRow.root)
-            addView(accessibilityPermissionRow.root, blockParams(top = 10))
-            addView(batteryPermissionRow.root, blockParams(top = 10))
-        }, blockParams(top = 14))
+        // First-principles: put clipboard history & large files directly below status for 1-thumb daily access
         layout.addView(card("", "剪贴板和大文件分开查看", showHeader = false).apply {
             addView(historyActionHeader)
             addView(historyTabRow, blockParams(top = 10))
-            addView(clipboardList, blockParams(top = 8))
-            addView(deferredFileListView, blockParams(top = 8))
+            addView(clipboardList, blockParams(top = 10))
+            addView(deferredFileListView, blockParams(top = 10))
+        }, blockParams(top = 14))
+        layout.addView(card("服务端连接", "填写地址与账号，或点「发现」自动搜索局域网服务端").apply {
+            addView(serverRow)
+            addView(discoveryStatusText, blockParams(top = 4))
+            addView(userInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
+            addView(passInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
+            addView(e2eeCheck, blockParams(top = 8))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(btnSaveCfg, LinearLayout.LayoutParams(0, dp(44), 1f))
+                addView(btnStartSvc, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                    marginStart = dp(10)
+                })
+            }, blockParams(top = 12))
+        }, blockParams(top = 14))
+        layout.addView(card("后台保活与权限", "确保息屏与切换应用后剪贴板依然稳定同步").apply {
+            addView(overlayPermissionRow.root)
+            addView(accessibilityPermissionRow.root, blockParams(top = 10))
+            addView(batteryPermissionRow.root, blockParams(top = 10))
         }, blockParams(top = 14))
 
         setContentView(root)
@@ -1920,28 +1933,28 @@ class MainActivity : Activity() {
 
     private fun card(title: String, subtitle: String, showHeader: Boolean = true): LinearLayout {
         val card = MaterialCardView(this).apply {
-            radius = dp(8).toFloat()
-            cardElevation = dp(1).toFloat()
+            radius = dp(14).toFloat()
+            cardElevation = 0f
             setCardBackgroundColor(color(R.color.cc_surface))
             strokeColor = color(R.color.cc_outline)
-            strokeWidth = 1
+            strokeWidth = dp(1)
         }
         val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(16))
+            setPadding(dp(16), dp(15), dp(16), dp(16))
         }
         if (showHeader) {
             inner.addView(TextView(this).apply {
                 text = title
-                textSize = 18f
+                textSize = 16.5f
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 setTextColor(color(R.color.cc_text_primary))
             })
             inner.addView(TextView(this).apply {
                 text = subtitle
-                textSize = 13f
+                textSize = 12.5f
                 setTextColor(color(R.color.cc_text_secondary))
-                setPadding(0, dp(4), 0, dp(12))
+                setPadding(0, dp(3), 0, dp(12))
             })
         }
         card.addView(inner)
@@ -1962,6 +1975,40 @@ class MainActivity : Activity() {
                 inner.addView(child, params)
             }
         }
+    }
+
+    private fun styleInputField(edit: EditText) {
+        edit.textSize = 14f
+        edit.setTextColor(color(R.color.cc_text_primary))
+        edit.setHintTextColor(color(R.color.cc_text_secondary))
+        edit.setPadding(dp(12), dp(8), dp(12), dp(8))
+        edit.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(10).toFloat()
+            setColor(color(R.color.cc_background))
+            setStroke(dp(1), color(R.color.cc_outline))
+        }
+    }
+
+    private fun stylePrimaryButton(button: MaterialButton) {
+        button.cornerRadius = dp(10)
+        button.insetTop = 0
+        button.insetBottom = 0
+        button.elevation = 0f
+        button.backgroundTintList = ColorStateList.valueOf(color(R.color.cc_primary))
+        button.setTextColor(color(R.color.cc_on_primary))
+        button.textSize = 13.5f
+    }
+
+    private fun styleTonalButton(button: MaterialButton) {
+        button.cornerRadius = dp(10)
+        button.insetTop = 0
+        button.insetBottom = 0
+        button.elevation = 0f
+        button.backgroundTintList = ColorStateList.valueOf(color(R.color.cc_surface_variant))
+        button.setTextColor(color(R.color.cc_text_primary))
+        button.strokeColor = ColorStateList.valueOf(color(R.color.cc_outline))
+        button.strokeWidth = dp(1)
+        button.textSize = 13f
     }
 
     private fun permissionButton(title: String, subtitle: String, action: () -> Unit): PermissionRow {
@@ -1998,10 +2045,13 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             actionButton = MaterialButton(this@MainActivity).apply {
                 text = "设置"
-                minWidth = dp(64)
+                minWidth = dp(60)
+                styleTonalButton(this)
                 setOnClickListener { action() }
             }
-            addView(actionButton)
+            addView(actionButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply {
+                marginStart = dp(8)
+            })
         }
         return PermissionRow(root, statusText, actionButton)
     }
@@ -2013,7 +2063,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
+                cornerRadius = dp(10).toFloat()
                 setColor(color(R.color.cc_surface_variant))
             }
             addView(LinearLayout(this@MainActivity).apply {
@@ -2041,16 +2091,20 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 addView(MaterialButton(this@MainActivity).apply {
                     text = "省电策略"
-                    minWidth = dp(92)
+                    minWidth = dp(84)
+                    styleTonalButton(this)
                     setOnClickListener { requestVendorBatterySettings() }
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)))
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
                 addView(MaterialButton(this@MainActivity).apply {
                     text = "系统底层"
-                    minWidth = dp(92)
+                    minWidth = dp(84)
+                    styleTonalButton(this)
                     setOnClickListener { requestSystemBatterySettings() }
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)).apply {
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply {
                     topMargin = dp(6)
                 })
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(8)
             })
         }
         return PermissionRow(root, statusText, MaterialButton(this))

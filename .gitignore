@@ -15,6 +15,9 @@ client-android-native-shell/android/build/
 client-android-native-shell/android/app/build/
 client-android-native-shell/android/app/libs/
 client-android-native-shell/android/local.properties
+client-android-native-shell/android/keystore.properties
+*.jks
+*.keystore
 
 # Fyne / cross-build temporary outputs
 # fyne-cross hardcodes this directory name, cannot be renamed

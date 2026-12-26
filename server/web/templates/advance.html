@@ -1,282 +1,312 @@
 <!DOCTYPE html>
-<html lang="en">
-
+<html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ClipCascade - Admin</title>
+    <title>ClipCascade — 用户管理</title>
     <link rel="stylesheet" href="/assets/style.css">
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: #e0e0e0;
-        }
-
-        .container {
-            background: rgba(255, 255, 255, 0.05);
-            backdrop-filter: blur(20px);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            border-radius: 16px;
-            padding: 32px;
-            width: 100%;
-            max-width: 700px;
-        }
-
-        h1 {
-            text-align: center;
-            margin-bottom: 24px;
-        }
-
-        .toolbar {
-            display: flex;
-            justify-content: flex-end;
-            margin-bottom: 12px;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-bottom: 24px;
-        }
-
-        th,
-        td {
-            padding: 10px 12px;
-            text-align: left;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-            font-size: 14px;
-        }
-
-        th {
-            color: #6c63ff;
-            font-size: 12px;
-            text-transform: uppercase;
-            letter-spacing: 1px;
-        }
-
-        .btn {
-            padding: 6px 14px;
-            border: 1px solid rgba(255, 255, 255, 0.15);
-            border-radius: 6px;
-            background: rgba(255, 255, 255, 0.08);
-            color: #e0e0e0;
-            cursor: pointer;
-            font-size: 12px;
-            transition: background .2s;
-        }
-
-        .btn:hover {
-            background: rgba(255, 255, 255, 0.15);
-        }
-
-        .btn-danger {
-            border-color: rgba(255, 107, 107, .3);
-            color: #ff6b6b;
-        }
-
-        .btn-danger:hover {
-            background: rgba(255, 107, 107, .15);
-        }
-
-        .actions {
-            display: flex;
-            gap: 6px;
-        }
-
-        .stats {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 12px;
-            margin-bottom: 24px;
-        }
-
-        .stat {
-            background: rgba(255, 255, 255, 0.05);
-            border-radius: 8px;
-            padding: 12px;
-            text-align: center;
-        }
-
-        .stat .value {
-            font-size: 20px;
-            font-weight: 700;
-            color: #6c63ff;
-        }
-
-        .stat .label {
-            font-size: 11px;
-            color: #999;
-            margin-top: 4px;
-        }
-
-        .back {
-            display: block;
-            text-align: center;
-            color: #6c63ff;
-            text-decoration: none;
-            font-size: 13px;
-            margin-top: 16px;
-        }
-
-        dialog {
-            background: rgba(30, 30, 60, 0.98);
-            border: 1px solid rgba(255, 255, 255, 0.15);
-            border-radius: 12px;
-            color: #e0e0e0;
-            padding: 24px;
-            max-width: 350px;
-        }
-
-        dialog input {
-            width: 100%;
-            padding: 10px;
-            background: rgba(255, 255, 255, 0.08);
-            border: 1px solid rgba(255, 255, 255, 0.15);
-            border-radius: 6px;
-            color: #fff;
-            margin: 8px 0 16px;
-            font-size: 14px;
-        }
-
-        dialog .btn {
-            width: 100%;
-            padding: 10px;
-        }
-    </style>
+    <script>
+        (function(){var t=localStorage.getItem('cc:theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t;})();
+    </script>
 </head>
-
 <body>
-    <div class="container">
-        <h1>⚙️ Admin Panel</h1>
-        <div class="toolbar">
-            <button class="btn" onclick="openCreateUser()">+ Add User</button>
+    <header class="topbar">
+        <div class="topbar-inner">
+            <a href="/" class="brand-link">
+                <span class="brand-mark" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 14l2 2 4-4"/></svg>
+                </span>
+                <span>ClipCascade</span>
+            </a>
+
+            <nav class="nav-tabs" aria-label="主导航">
+                <a href="/" class="nav-tab">概览</a>
+                <a href="/advance" class="nav-tab active">用户管理</a>
+                <a href="/plugins" class="nav-tab">插件与审计</a>
+            </nav>
+
+            <div class="topbar-right">
+                <span class="user-pill">{{.username}}</span>
+                <button type="button" class="btn btn-icon" id="theme-toggle" title="切换明暗主题" aria-label="切换明暗主题">◐</button>
+                <a href="/logout" class="btn btn-sm btn-danger">退出</a>
+            </div>
         </div>
-        <div class="stats" id="stats"></div>
-        <table>
-            <thead>
-                <tr>
-                    <th>ID</th>
-                    <th>Username</th>
-                    <th>Role</th>
-                    <th>Created</th>
-                    <th>Actions</th>
-                </tr>
-            </thead>
-            <tbody id="users"></tbody>
-        </table>
-        <a href="/" class="back">← Back to Dashboard</a>
-        <div class="footer-links">
-            ClipCascade Admin
-            <a href="/plugins">Automation Plugins</a>
-            <a href="/logout">Logout</a>
+    </header>
+
+    <main class="page">
+        <div class="page-head">
+            <div>
+                <h1>用户与连接管理</h1>
+                <p id="policy-summary">创建同步账号、启停状态、修改用户名与角色权限。</p>
+            </div>
+            <button type="button" class="btn btn-primary" onclick="openCreateUser()">+ 新增用户</button>
         </div>
-    </div>
+
+        <section class="stats-grid" id="stats">
+            <div class="stat-card"><div class="stat-label">账号总数</div><div class="stat-value">-</div></div>
+            <div class="stat-card"><div class="stat-label">WebSocket 连接</div><div class="stat-value">-</div></div>
+            <div class="stat-card"><div class="stat-label">P2P 活跃节点</div><div class="stat-value">-</div></div>
+            <div class="stat-card"><div class="stat-label">开放注册</div><div class="stat-value">-</div></div>
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <h2 class="card-title">账号列表</h2>
+                <input class="input" id="user-search" type="search" placeholder="搜索用户名或角色…" style="width:220px;height:34px" oninput="renderUsers()">
+            </div>
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>用户名</th>
+                            <th>角色</th>
+                            <th>状态</th>
+                            <th>创建时间</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="users">
+                        <tr><td colspan="6" class="empty">正在加载用户...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
 
     <dialog id="resetDialog">
-        <h3 style="margin-bottom:8px">Reset Password</h3>
-        <input type="password" id="newPassword" placeholder="New password (min 4 chars)">
-        <button class="btn" onclick="doReset()">Update</button>
-        <button class="btn" onclick="document.getElementById('resetDialog').close()"
-            style="margin-top:8px;background:transparent">Cancel</button>
+        <h3 class="dialog-title">重置用户密码</h3>
+        <div class="field">
+            <label for="newPassword">新密码（至少 4 位）</label>
+            <input class="input" type="password" id="newPassword" placeholder="输入新密码">
+        </div>
+        <div class="dialog-actions">
+            <button type="button" class="btn" onclick="document.getElementById('resetDialog').close()">取消</button>
+            <button type="button" class="btn btn-primary" onclick="doReset()">确认修改</button>
+        </div>
     </dialog>
+
+    <dialog id="renameDialog">
+        <h3 class="dialog-title">修改用户名</h3>
+        <div class="field">
+            <label for="renameInput">新用户名</label>
+            <input class="input" type="text" id="renameInput" maxlength="50" placeholder="输入新用户名">
+        </div>
+        <div class="dialog-actions">
+            <button type="button" class="btn" onclick="document.getElementById('renameDialog').close()">取消</button>
+            <button type="button" class="btn btn-primary" onclick="doRename()">确认修改</button>
+        </div>
+    </dialog>
+
     <dialog id="createDialog">
-        <h3 style="margin-bottom:8px">Create User</h3>
-        <input type="text" id="createUsername" placeholder="Username">
-        <input type="password" id="createPassword" placeholder="Password (min 4 chars)">
-        <button class="btn" onclick="doCreateUser()">Create</button>
-        <button class="btn" onclick="document.getElementById('createDialog').close()"
-            style="margin-top:8px;background:transparent">Cancel</button>
+        <h3 class="dialog-title">新增同步账号</h3>
+        <div class="field">
+            <label for="createUsername">用户名</label>
+            <input class="input" type="text" id="createUsername" placeholder="输入用户名">
+        </div>
+        <div class="field">
+            <label for="createPassword">密码（至少 4 位）</label>
+            <input class="input" type="password" id="createPassword" placeholder="输入密码">
+        </div>
+        <div class="dialog-actions">
+            <button type="button" class="btn" onclick="document.getElementById('createDialog').close()">取消</button>
+            <button type="button" class="btn btn-primary" onclick="doCreateUser()">创建账号</button>
+        </div>
     </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
     <script>
+        (function initTheme() {
+            const btn = document.getElementById('theme-toggle');
+            if (!btn) return;
+            btn.addEventListener('click', () => {
+                const cur = document.documentElement.dataset.theme;
+                const sysDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+                const next = (cur ? cur === 'dark' : sysDark) ? 'light' : 'dark';
+                document.documentElement.dataset.theme = next;
+                localStorage.setItem('cc:theme', next);
+            });
+        })();
+
         let resetUserId = null;
+        let renameUserId = null;
+        let cachedUsers = [];
+        let toastTimer = null;
+        const currentAdmin = "{{.username}}";
+
+        function notify(msg) {
+            const el = document.getElementById('toast');
+            el.textContent = msg;
+            el.classList.add('show');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
+        }
+
+        function escapeHTML(v) {
+            return String(v || '').replace(/[&<>"']/g, ch => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[ch]));
+        }
 
         async function loadStats() {
-            const res = await fetch('/api/admin/stats');
+            if (document.hidden) return;
+            const res = await fetch('/api/admin/stats', { credentials: 'same-origin' });
+            if (!res.ok) return;
             const d = await res.json();
             document.getElementById('stats').innerHTML = `
-                <div class="stat"><div class="value">${d.users}</div><div class="label">Users</div></div>
-                <div class="stat"><div class="value">${d.ws?.active_connections || 0}</div><div class="label">WS Connections</div></div>
-                <div class="stat"><div class="value">${d.p2p?.active_peers || 0}</div><div class="label">P2P Peers</div></div>`;
+                <div class="stat-card"><div class="stat-label">账号总数</div><div class="stat-value">${d.users || 0}</div></div>
+                <div class="stat-card"><div class="stat-label">WebSocket 连接</div><div class="stat-value">${d.ws?.active_connections || 0}</div></div>
+                <div class="stat-card"><div class="stat-label">P2P 活跃节点</div><div class="stat-value">${d.p2p?.active_peers || 0}</div></div>
+                <div class="stat-card"><div class="stat-label">开放注册</div><div class="stat-value" style="font-size:20px">${d.signup ? '已开启' : '已关闭'}</div></div>`;
+            document.getElementById('policy-summary').textContent =
+                `P2P 通道：${d.p2p_enabled ? '已开启' : '仅中转'} · 自助注册：${d.signup ? '已开启' : '仅管理员创建'} · 禁用后该账号在线会话将立即失效。`;
         }
 
         async function loadUsers() {
-            const res = await fetch('/api/admin/users');
+            const res = await fetch('/api/admin/users', { credentials: 'same-origin' });
+            if (!res.ok) return;
             const users = await res.json();
-            document.getElementById('users').innerHTML = users.map(u => `
-                <tr>
-                    <td>${u.id}</td><td>${u.username}</td><td>${u.role}</td>
-                    <td>${new Date(u.created_at).toLocaleDateString()}</td>
-                    <td class="actions">
-                        <button class="btn" onclick="resetPw(${u.id})">Reset PW</button>
-                        <button class="btn" onclick="toggleRole(${u.id},'${u.role}')">${u.role === 'ADMIN' ? '→USER' : '→ADMIN'}</button>
-                        <button class="btn btn-danger" onclick="deleteUser(${u.id},'${u.username}')">Delete</button>
-                    </td>
-                </tr>`).join('');
+            cachedUsers = Array.isArray(users) ? users : [];
+            renderUsers();
         }
 
-        function resetPw(id) { resetUserId = id; document.getElementById('resetDialog').showModal(); }
+        function renderUsers() {
+            const q = (document.getElementById('user-search')?.value || '').trim().toLowerCase();
+            const list = q ? cachedUsers.filter(u => `${u.username} ${u.role}`.toLowerCase().includes(q)) : cachedUsers;
+            if (!list.length) {
+                document.getElementById('users').innerHTML = '<tr><td colspan="6" class="empty">没有匹配的账号</td></tr>';
+                return;
+            }
+            document.getElementById('users').innerHTML = list.map(u => {
+                const safeName = escapeHTML(u.username);
+                const safeRole = escapeHTML(u.role);
+                const enabled = u.enabled !== false;
+                const isSelf = u.username === currentAdmin;
+                return `
+                    <tr>
+                        <td class="mono">${u.id}</td>
+                        <td style="font-weight:600">${safeName}${isSelf ? ' <span class="muted">（当前）</span>' : ''}</td>
+                        <td><span class="badge ${safeRole}">${safeRole}</span></td>
+                        <td><span class="badge ${enabled ? 'ready' : 'failed'}">${enabled ? '正常' : '已停用'}</span></td>
+                        <td class="muted mono">${new Date(u.created_at).toLocaleDateString()}</td>
+                        <td>
+                            <div class="row-actions">
+                                <button type="button" class="btn btn-sm" onclick="resetPw(${u.id})">改密</button>
+                                <button type="button" class="btn btn-sm" data-id="${u.id}" data-name="${safeName}" onclick="openRename(Number(this.dataset.id), this.dataset.name)">改名</button>
+                                <button type="button" class="btn btn-sm" data-id="${u.id}" data-role="${safeRole}" onclick="toggleRole(Number(this.dataset.id), this.dataset.role)">${u.role === 'ADMIN' ? '降为普通' : '设为管理'}</button>
+                                ${isSelf ? '' : `<button type="button" class="btn btn-sm" data-id="${u.id}" data-enabled="${enabled}" onclick="toggleStatus(Number(this.dataset.id), this.dataset.enabled === 'true')">${enabled ? '停用' : '启用'}</button>`}
+                                ${isSelf ? '' : `<button type="button" class="btn btn-sm btn-danger" data-id="${u.id}" data-name="${safeName}" onclick="deleteUser(Number(this.dataset.id), this.dataset.name)">删除</button>`}
+                            </div>
+                        </td>
+                    </tr>`;
+            }).join('');
+        }
+
+        function resetPw(id) {
+            resetUserId = id;
+            document.getElementById('resetDialog').showModal();
+            document.getElementById('newPassword').focus();
+        }
 
         async function doReset() {
             const pw = document.getElementById('newPassword').value;
-            if (pw.length < 4) return alert('Min 4 chars');
-            await fetch(`/api/admin/users/${resetUserId}/password`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) });
+            if (pw.length < 4) return notify('密码至少需要 4 位');
+            const res = await fetch(`/api/admin/users/${resetUserId}/password`, {
+                method: 'PUT', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password: pw })
+            });
+            if (!res.ok) return notify('修改失败');
             document.getElementById('resetDialog').close();
             document.getElementById('newPassword').value = '';
+            notify('密码已更新');
+        }
+
+        function openRename(id, oldName) {
+            renameUserId = id;
+            const input = document.getElementById('renameInput');
+            input.value = oldName;
+            document.getElementById('renameDialog').showModal();
+            input.focus();
+            input.select();
+        }
+
+        async function doRename() {
+            const username = document.getElementById('renameInput').value.trim();
+            if (!username) return notify('请输入新用户名');
+            const res = await fetch(`/api/admin/users/${renameUserId}/username`, {
+                method: 'PUT', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) return notify(data.error || '改名失败');
+            document.getElementById('renameDialog').close();
+            notify('用户名已更新');
+            loadUsers();
         }
 
         async function toggleRole(id, current) {
             const role = current === 'ADMIN' ? 'USER' : 'ADMIN';
-            await fetch(`/api/admin/users/${id}/role`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role }) });
+            const res = await fetch(`/api/admin/users/${id}/role`, {
+                method: 'PUT', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ role })
+            });
+            if (!res.ok) return notify('角色更新失败');
+            notify('角色已更新');
+            loadUsers();
+        }
+
+        async function toggleStatus(id, currentlyEnabled) {
+            const res = await fetch(`/api/admin/users/${id}/status`, {
+                method: 'PUT', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ enabled: !currentlyEnabled })
+            });
+            if (!res.ok) return notify('状态更新失败');
+            notify(currentlyEnabled ? '账号已停用' : '账号已重新启用');
             loadUsers();
         }
 
         async function deleteUser(id, name) {
-            if (!confirm(`Delete user "${name}"?`)) return;
-            await fetch(`/api/admin/users/${id}`, { method: 'DELETE' });
+            if (!confirm(`确认删除用户 "${name}" 吗？`)) return;
+            const res = await fetch(`/api/admin/users/${id}`, { method: 'DELETE', credentials: 'same-origin' });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) return notify(data.error || '删除失败');
+            notify('用户已删除');
             loadUsers();
+            loadStats();
         }
 
         function openCreateUser() {
             document.getElementById('createDialog').showModal();
+            document.getElementById('createUsername').focus();
         }
 
         async function doCreateUser() {
             const username = document.getElementById('createUsername').value.trim();
             const password = document.getElementById('createPassword').value;
-            if (!username || password.length < 4) {
-                return alert('Username required, password min 4 chars');
-            }
+            if (!username || password.length < 4) return notify('请填写用户名且密码不少于 4 位');
             const res = await fetch('/api/admin/users', {
-                method: 'POST',
+                method: 'POST', credentials: 'same-origin',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ username, password })
             });
             const result = await res.json().catch(() => ({}));
-            if (!res.ok) {
-                return alert(result.error || 'Create user failed');
-            }
+            if (!res.ok) return notify(result.error || '创建失败');
             document.getElementById('createDialog').close();
             document.getElementById('createUsername').value = '';
             document.getElementById('createPassword').value = '';
+            notify('账号创建成功');
             loadUsers();
             loadStats();
         }
 
-        loadStats(); loadUsers();
+        loadStats();
+        loadUsers();
         setInterval(loadStats, 5000);
     </script>
 </body>
-
 </html>

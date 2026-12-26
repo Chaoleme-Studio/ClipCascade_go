@@ -25,6 +25,7 @@ import (
 	"github.com/clipcascade/desktop/config"
 	"github.com/clipcascade/desktop/transfer"
 	"github.com/clipcascade/desktop/transport"
+	"github.com/clipcascade/desktop/traymodel"
 	"github.com/google/uuid"
 )
 
@@ -98,6 +99,13 @@ func newApplication(cfg *config.Config, withTray bool) *Application {
 	ctx, cancel := context.WithCancel(context.Background())
 	jar, _ := cookiejar.New(nil)
 	store := newHistoryStore()
+	var history []HistoryItem
+	if err := store.locked(func() error {
+		history = store.Load()
+		return store.loadErr
+	}); err != nil {
+		slog.Warn("读取剪贴板历史失败", "error", err)
+	}
 	var tray trayController
 	if withTray {
 		tray = newTrayController()
@@ -108,7 +116,7 @@ func newApplication(cfg *config.Config, withTray bool) *Application {
 		clip:          clipboard.NewManager(),
 		tray:          tray,
 		historyStore:  store,
-		state:         newAppState(store.Load()),
+		state:         newAppState(history),
 		ctx:           ctx,
 		cancel:        cancel,
 		deferredFiles: make(map[string]string),
@@ -150,6 +158,16 @@ func (a *Application) Run() {
 	if a.tray == nil {
 		return
 	}
+	if tray, ok := a.tray.(interface {
+		SetHistory(func() []traymodel.HistoryItem, func(string) error)
+	}); ok {
+		tray.SetHistory(a.TrayHistory, a.CopyHistory)
+	}
+	if tray, ok := a.tray.(interface {
+		SetExtraActions(func() error, func() string)
+	}); ok {
+		tray.SetExtraActions(a.ClearHistory, func() string { return a.cfg.ServerURL })
+	}
 
 	// 设置 tray 回调
 	a.tray.OnConnect(func() {
@@ -175,9 +193,9 @@ func (a *Application) Start(autoConnect bool) error {
 	a.started = true
 	a.connMu.Unlock()
 
-	// 启动即清理 24 小时前的接收临时文件与历史图片，避免长期累积。
+	// 历史图片随对应记录保留，接收临时文件仍按原策略清理。
 	a.clip.CleanupExpiredTempFiles()
-	go a.historyStore.CleanupImages(24 * time.Hour)
+	a.refreshHistory(true, true)
 
 	if err := a.clip.Init(); err != nil {
 		a.setStatus("Clipboard Error")
@@ -375,6 +393,7 @@ func (a *Application) onCopy(payload string, payloadType string, filename string
 		slog.Debug("应用：忽略粘贴回环触发的复制事件")
 		return
 	}
+	a.appendHistory(payload, payloadType, filename, "local")
 	if !a.allowSendType(payloadType) {
 		slog.Debug("应用：按发送过滤规则跳过", "类型", payloadType, "文件名", filename)
 		return
@@ -415,7 +434,6 @@ func (a *Application) onCopy(payload string, payloadType string, filename string
 		a.enqueuePendingSend(pendingSend{body: body, payload: payload, payloadType: payloadType, filename: filename})
 		return
 	}
-	a.appendHistory(payload, payloadType, filename, "sent")
 }
 
 func (a *Application) sendEncodedBody(body string) error {
@@ -497,7 +515,6 @@ func (a *Application) flushPendingSends() {
 			a.restorePendingSends(batch[i:])
 			return
 		}
-		a.appendHistory(item.payload, item.payloadType, item.filename, "sent")
 	}
 	slog.Info("应用：重发队列已清空", "条数", len(batch))
 }
@@ -717,7 +734,6 @@ func (a *Application) registerDeferredFile(path string, fileSize int64) {
 	}
 	a.rememberDeferredFile(record.DeferredID, path)
 	a.setStatus("Deferred File Ready")
-	a.appendHistory(path, constants.TypeFileStub, record.FileName, "sent")
 	notify("ClipCascade", fmt.Sprintf("大文件已登记到 Web: %s", record.FileName))
 	slog.Info("应用：大文件已登记到 Web 下载列表", "deferred_id", record.DeferredID, "文件名", record.FileName, "大小", fileSize)
 }

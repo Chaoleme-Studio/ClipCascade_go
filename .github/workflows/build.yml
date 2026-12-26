@@ -313,10 +313,21 @@ jobs:
       - name: Build native Android APK
         env:
           CC_ANDROID_API: "26"
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          CC_ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          CC_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          CC_ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           export PATH="$(go env GOPATH)/bin:$PATH"
           export ANDROID_HOME="${ANDROID_SDK_ROOT}"
           export ANDROID_NDK_HOME="${ANDROID_SDK_ROOT}/ndk/26.1.10909125"
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/clipcascade-release.keystore"
+            export CC_ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/clipcascade-release.keystore"
+            export CC_ANDROID_KEYSTORE_PASS="${CC_ANDROID_KEYSTORE_PASS:-android}"
+            export CC_ANDROID_KEY_ALIAS="${CC_ANDROID_KEY_ALIAS:-androiddebugkey}"
+            export CC_ANDROID_KEY_PASS="${CC_ANDROID_KEY_PASS:-$CC_ANDROID_KEYSTORE_PASS}"
+          fi
           ./build-scripts/build.sh mobile-android-native
       - name: Test and lint Android app
         working-directory: client-android-native-shell/android

@@ -3,13 +3,14 @@
     <color name="cc_primary">#2563EB</color>
     <color name="cc_primary_dark">#1D4ED8</color>
     <color name="cc_on_primary">#FFFFFF</color>
-    <color name="cc_secondary">#0F766E</color>
-    <color name="cc_background">#F6F7FB</color>
+    <color name="cc_secondary">#059669</color>
+    <color name="cc_background">#F6F8FB</color>
     <color name="cc_surface">#FFFFFF</color>
-    <color name="cc_surface_variant">#EEF2F7</color>
-    <color name="cc_outline">#D7DDE8</color>
-    <color name="cc_text_primary">#111827</color>
-    <color name="cc_text_secondary">#667085</color>
-    <color name="cc_success">#0F9F6E</color>
-    <color name="cc_warning">#B45309</color>
+    <color name="cc_surface_variant">#EFF3F9</color>
+    <color name="cc_outline">#DCE3EE</color>
+    <color name="cc_text_primary">#0F172A</color>
+    <color name="cc_text_secondary">#64748B</color>
+    <color name="cc_success">#059669</color>
+    <color name="cc_warning">#D97706</color>
+    <color name="cc_danger">#DC2626</color>
 </resources>

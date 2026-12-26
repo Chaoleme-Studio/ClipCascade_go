@@ -277,19 +277,19 @@ func main() {
 	renderLoginPage := func(c *fiber.Ctx, errMsg string) error {
 		errHTML := ""
 		if errMsg != "" {
-			errHTML = fmt.Sprintf(`<p style="color:#e53e3e;margin-top:12px">%s</p>`, errMsg)
+			errHTML = fmt.Sprintf(`<div style="margin-bottom:14px;padding:10px 12px;border-radius:9px;background:rgba(220,38,38,.11);color:#dc2626;font-size:13px">%s</div>`, errMsg)
 		}
 		c.Set("Content-Type", "text/html; charset=utf-8")
-		return c.Status(fiber.StatusUnauthorized).SendString(`<!doctype html><html lang="zh"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>WebClip 登录</title></head>
-<body style="font-family:system-ui;display:flex;justify-content:center;padding-top:15vh;background:#f7faf8">
-<div style="width:320px;background:#fff;border-radius:12px;box-shadow:0 1px 6px rgba(0,0,0,.08);padding:28px">
-<h2 style="margin:0 0 16px;font-size:18px">WebClip 访问口令</h2>
-<form method="post" action="/weblogin">
-<input type="password" name="password" placeholder="访问口令" required autofocus
- style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #d1d5db;border-radius:8px">
-` + errHTML + `
-<button type="submit" style="width:100%;margin-top:12px;padding:10px;background:#059669;color:#fff;border:0;border-radius:8px;cursor:pointer">进入</button>
+		return c.Status(fiber.StatusUnauthorized).SendString(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>ClipCascade Web — 访问口令</title></head>
+<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Segoe UI',system-ui,sans-serif;background:#f6f8fb;color:#0f172a">
+<div style="width:100%;max-width:360px;background:#fff;border:1px solid rgba(15,23,42,.09);border-radius:16px;box-shadow:0 12px 32px -12px rgba(15,23,42,.12);padding:28px">
+<div style="display:flex;align-items:center;gap:10px;margin-bottom:18px">
+<span style="width:32px;height:32px;border-radius:9px;background:#2563eb;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700">C</span>
+<div><h1 style="margin:0;font-size:17px;line-height:1.2">ClipCascade Web</h1><p style="margin:2px 0 0;font-size:12.5px;color:#64748b">输入访问口令进入局域网剪贴板</p></div>
+</div>` + errHTML + `<form method="post" action="/weblogin">
+<input type="password" name="password" placeholder="输入访问口令" required autofocus style="width:100%;box-sizing:border-box;height:40px;padding:0 12px;background:#f6f8fb;border:1px solid rgba(15,23,42,.16);border-radius:9px;font-size:14px;outline:none">
+<button type="submit" style="width:100%;height:40px;margin-top:12px;background:#2563eb;color:#fff;border:0;border-radius:9px;font-size:14px;font-weight:600;cursor:pointer">进入剪贴板</button>
 </form></div></body></html>`)
 	}
 	app.Use(func(c *fiber.Ctx) error {

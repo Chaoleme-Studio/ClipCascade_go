@@ -51,6 +51,12 @@ if [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
 fi
 
 # ─── 环境检查 ───
+CUR_GOPROXY="$(go env GOPROXY 2>/dev/null || true)"
+if [[ "$CUR_GOPROXY" == *"mirrors.aliyun.com/goproxy"* ]]; then
+    warn "检测到 GOPROXY 指向异常镜像 mirrors.aliyun.com，已自动切换为 goproxy.cn + proxy.golang.org"
+    export GOPROXY="https://goproxy.cn,https://proxy.golang.org,direct"
+fi
+
 if ! command -v gomobile &>/dev/null; then
     warn "未找到 gomobile，尝试将其添加到 PATH..."
     export PATH="$(go env GOPATH)/bin:$PATH"
@@ -81,23 +87,38 @@ rm -rf app/build
 
 if [[ -x "./gradlew" ]]; then
     chmod +x ./gradlew
-    ./gradlew --no-daemon clean assembleDebug assembleRelease
+    GRADLE_CMD="./gradlew"
 elif command -v gradle &>/dev/null; then
-    gradle --no-daemon clean assembleDebug assembleRelease
+    GRADLE_CMD="gradle"
 else
     error "未找到 gradlew 或 gradle，无法构建 Android 原生壳。"
     exit 1
 fi
 
+if ! "$GRADLE_CMD" --no-daemon clean assembleDebug assembleRelease; then
+    warn "在线 Gradle 构建失败，尝试使用本地缓存离线构建 (--offline)..."
+    "$GRADLE_CMD" --no-daemon --offline clean assembleDebug assembleRelease
+fi
+
 cd "$ROOT_DIR"
 
+APK_RELEASE_SRC="client-android-native-shell/android/app/build/outputs/apk/release/app-release.apk"
 APK_DEBUG_SRC="client-android-native-shell/android/app/build/outputs/apk/debug/app-debug.apk"
 APK_INSTALLABLE_DEST="$BUILD_DIR/ClipCascade-Android-Installable.apk"
 
-if [[ -f "$APK_DEBUG_SRC" ]]; then
+if [[ -f "$APK_RELEASE_SRC" ]]; then
+    cp "$APK_RELEASE_SRC" "$APK_INSTALLABLE_DEST"
+    info "✅ 已使用稳定签名输出可安装 Release APK: $APK_INSTALLABLE_DEST"
+elif [[ -f "$APK_DEBUG_SRC" ]]; then
     cp "$APK_DEBUG_SRC" "$APK_INSTALLABLE_DEST"
-    info "✅ 可安装包: $APK_INSTALLABLE_DEST"
+    info "✅ 可安装包 (Debug 签名): $APK_INSTALLABLE_DEST"
 else
     error "找不到 APK 文件！请检查 Gradle 构建日志。"
     exit 1
+fi
+
+APKSIGNER="$(find "${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}" "$HOME/Library/Android/sdk" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+if [[ -n "$APKSIGNER" ]]; then
+    info "APK 签名指纹："
+    "$APKSIGNER" verify --print-certs "$APK_INSTALLABLE_DEST" | grep -E "Signer #1 certificate (DN|SHA-256)" || true
 fi
